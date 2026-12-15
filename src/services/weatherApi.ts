@@ -225,6 +225,45 @@ export const getWeatherData = async (lat: number, lon: number, unit: 'C' | 'F'):
 };
 
 // 2. Funció Qualitat Aire
+
+// Els contaminants que, a l'aire real, mai no són exactament 0 tots alhora.
+const BLANK_AQI_POLLUTANTS = ['pm2_5', 'pm10', 'nitrogen_dioxide', 'ozone'] as const;
+
+/**
+ * Passada buida del CAMS: PM2.5, PM10, NO₂ i O₃ exactament a 0 alhora, que a l'aire real no passa mai (el 15 de desembre
+ * de 2026 a les 9 h, el CAMS global hi donava com a mínim 2 µg/m³ d'ozó i 7,5 de PM2.5 a Barcelona, Madrid, París, Girona
+ * i Lleida; un sol contaminant a 0, com l'ozó de nit en un carrer amb trànsit, sí que pot ser real).
+ * Un valor que no arriba (null) no compta: això ja surt com a «--» o N/D.
+ */
+const isBlankAirQuality = (data: AirQualityData): boolean => {
+    const current = data.current;
+    return !!current && BLANK_AQI_POLLUTANTS.every(key => current[key] === 0);
+};
+
+const requestAirQuality = async (lat: number, lon: number, domain?: 'cams_global'): Promise<AirQualityData> => {
+    const params = new URLSearchParams({
+        latitude: lat.toString(),
+        longitude: lon.toString(),
+        current: PARAMS_AQI_CURRENT.join(','),
+        hourly: PARAMS_AQI_HOURLY.join(','),
+        timezone: "auto"
+    });
+    if (domain) params.set('domains', domain);
+    const contextTag = domain ? 'getAirQualityData:global' : 'getAirQualityData';
+
+    const response = await fetchWithRetry(`${AIR_QUALITY_URL}?${params.toString()}`, contextTag);
+    const rawData: unknown = await response.json();
+
+    return validateData<AirQualityData>(AirQualitySchema, rawData, contextTag);
+};
+
+/**
+ * A Europa, Open-Meteo dona el CAMS Europa (0,1°), i de vegades en publica una passada sencera a zeros: el desembre de
+ * 2026, des del dia 14 a la 01:00, l'índex, les partícules, el NO₂ i l'O₃ eren 0 a tot Europa i a totes les hores de la
+ * passada, i el giny deia «AQI 0 · Bona» a Barcelona quan el CAMS global hi donava 46 (moderada). Amb una passada buida
+ * es demana el CAMS global (0,4°, sense pol·len ni amoníac, que són només europeus i el modal ja amaga quan no hi
+ * són). Si també ve buit, es rebutja com qualsevol fallada: el giny diu N/D, mai una bona qualitat inventada.
+ */
 export const getAirQualityData = async (lat: number, lon: number): Promise<AirQualityData> => {
     Sentry.addBreadcrumb({
         category: 'api-call',
@@ -233,18 +272,19 @@ export const getAirQualityData = async (lat: number, lon: number): Promise<AirQu
         data: { lat, lon }
     });
 
-    const params = new URLSearchParams({
-        latitude: lat.toString(),
-        longitude: lon.toString(),
-        current: PARAMS_AQI_CURRENT.join(','),
-        hourly: PARAMS_AQI_HOURLY.join(','),
-        timezone: "auto"
+    const data = await requestAirQuality(lat, lon);
+    if (!isBlankAirQuality(data)) return data;
+
+    Sentry.addBreadcrumb({
+        category: 'api-call',
+        message: 'AIR QUALITY blank (all pollutants at 0): retrying with CAMS global',
+        level: 'warning',
+        data: { lat, lon }
     });
+    const global = await requestAirQuality(lat, lon, 'cams_global');
+    if (!isBlankAirQuality(global)) return global;
 
-    const response = await fetchWithRetry(`${AIR_QUALITY_URL}?${params.toString()}`, 'getAirQualityData');
-    const rawData: unknown = await response.json();
-
-    return validateData<AirQualityData>(AirQualitySchema, rawData, 'getAirQualityData');
+    throw new Error('Air quality data is blank (all pollutants at 0)');
 };
 
 // 3. Funció Model Regional d'Alta Resolució (AROME / ICON-D2 / HRRR / HRDPS)
