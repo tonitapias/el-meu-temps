@@ -291,3 +291,98 @@ describe('getWeatherData — previsió en dues peticions (model principal i mode
         await expect(getWeatherData(41.39, 2.17, 'C')).rejects.toThrow('API Error: 400');
     });
 });
+
+describe('getAirQualityData — passada buida del CAMS Europa (tot a 0)', () => {
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const isGlobal = (url: string) => new URL(url).searchParams.get('domains') === 'cams_global';
+    // Barcelona, 15 de desembre de 2026 a les 9 h: el que donaven el CAMS Europa (passada buida) i el CAMS global.
+    const BLANK = {
+        latitude: 41.4, longitude: 2.2,
+        current: {
+            time: '2026-12-15T09:00', european_aqi: 0, us_aqi: 0, pm10: 0, pm2_5: 0, nitrogen_dioxide: 0, ozone: 0,
+            sulphur_dioxide: 0, dust: 0, european_aqi_pm2_5: 0, european_aqi_pm10: 0, european_aqi_nitrogen_dioxide: 0,
+            european_aqi_ozone: 0, grass_pollen: 0
+        },
+        hourly: { time: ['2026-12-15T09:00'], european_aqi: [0], pm10: [0], pm2_5: [0], nitrogen_dioxide: [0], ozone: [0] }
+    };
+    const GLOBAL = {
+        latitude: 41.4, longitude: 2.2,
+        current: {
+            time: '2026-12-15T09:00', european_aqi: 46, us_aqi: 70, pm10: 26.5, pm2_5: 25.7, nitrogen_dioxide: 19.9,
+            ozone: 8, sulphur_dioxide: 3, dust: 0, european_aqi_pm2_5: 46, european_aqi_pm10: 28,
+            european_aqi_nitrogen_dioxide: 33, european_aqi_ozone: 3, grass_pollen: null
+        },
+        hourly: { time: ['2026-12-15T09:00'], european_aqi: [46], pm10: [26.5], pm2_5: [25.7], nitrogen_dioxide: [19.9], ozone: [8] }
+    };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        fetchMock.mockReset();
+        vi.stubGlobal('fetch', fetchMock);
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+    });
+
+    it('amb dades reals no fa cap petició més ni tria cap domini (Open-Meteo hi posa el CAMS Europa)', async () => {
+        fetchMock.mockImplementation(async () => json(GLOBAL));
+
+        const data = await getAirQualityData(41.39, 2.17);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(new URL(fetchMock.mock.calls[0][0]).searchParams.has('domains')).toBe(false);
+        expect(data.current?.european_aqi).toBe(46);
+    });
+
+    it('amb tots els contaminants a 0 torna a demanar-ho al CAMS global i en dona les dades (46, no 0)', async () => {
+        fetchMock.mockImplementation(async (url) => json(isGlobal(url) ? GLOBAL : BLANK));
+
+        const data = await getAirQualityData(41.39, 2.17);
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(isGlobal(fetchMock.mock.calls[1][0])).toBe(true);
+        // La mateixa consulta, només amb el domini.
+        const first = new URL(fetchMock.mock.calls[0][0]).searchParams;
+        const second = new URL(fetchMock.mock.calls[1][0]).searchParams;
+        second.delete('domains');
+        expect(second.toString()).toBe(first.toString());
+        expect(data.current).toMatchObject({ european_aqi: 46, pm2_5: 25.7, ozone: 8 });
+        expect(data.hourly?.european_aqi).toEqual([46]);
+    });
+
+    it('si el CAMS global també ve buit, falla (el giny dirà N/D) en lloc de donar una qualitat «Bona» amb un 0', async () => {
+        fetchMock.mockImplementation(async () => json(BLANK));
+
+        await expect(getAirQualityData(41.39, 2.17)).rejects.toThrow('Air quality data is blank');
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('si el CAMS global falla, també falla (N/D)', async () => {
+        fetchMock.mockImplementation(async (url) => (isGlobal(url) ? status(400, 'Bad Request') : json(BLANK)));
+
+        await expect(getAirQualityData(41.39, 2.17)).rejects.toThrow('API Error: 400');
+    });
+
+    it('un sol contaminant a 0 (l\'ozó de nit en un carrer amb trànsit) és una dada real i no es torna a demanar', async () => {
+        fetchMock.mockImplementation(async () => json({ ...GLOBAL, current: { ...GLOBAL.current, ozone: 0, european_aqi_ozone: 0 } }));
+
+        const data = await getAirQualityData(41.39, 2.17);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(data.current?.ozone).toBe(0);
+    });
+
+    it('contaminants que no arriben (null) no són una passada buida: no es torna a demanar', async () => {
+        const missing = { ...BLANK, current: { time: '2026-12-15T09:00', european_aqi: null, pm10: null, pm2_5: null, nitrogen_dioxide: null, ozone: null } };
+        fetchMock.mockImplementation(async () => json(missing));
+
+        const data = await getAirQualityData(41.39, 2.17);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(data.current?.european_aqi).toBeNull();
+    });
+});
