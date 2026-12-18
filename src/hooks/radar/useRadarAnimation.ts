@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect, RefObject, MutableRefObject } from 'react';
 import type { Map, RasterPaint } from 'mapbox-gl';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import {
   RainViewerResponseSchema,
   RadarFrame,

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { z } from 'zod';
+import * as z from 'zod/mini';
 import { fetchSatProxy, recheckSatProxy } from '../../services/satProxyBase';
 import {
   AirmassLatestSchema,
@@ -46,7 +46,7 @@ const REFRESH_MS = 5 * 60 * 1000;
 
 type Loaded<T> = { ok: true; value: T } | { ok: false };
 
-async function loadLatest<T>(path: string, schema: z.ZodType<T>): Promise<Loaded<T>> {
+async function loadLatest<T>(path: string, schema: z.ZodMiniType<T>): Promise<Loaded<T>> {
   let response: Response;
   try {
     response = await fetchSatProxy(path, FETCH_TIMEOUT_MS);
@@ -62,7 +62,7 @@ async function loadLatest<T>(path: string, schema: z.ZodType<T>): Promise<Loaded
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const parsed = schema.safeParse(await response.json());
     if (!parsed.success) {
-      console.error(`[Zod Validation Error] ${path} ha canviat el format:`, parsed.error.format());
+      console.error(`[Zod Validation Error] ${path} ha canviat el format:`, z.formatError(parsed.error));
       return { ok: false };
     }
     return { ok: true, value: parsed.data };
@@ -72,7 +72,7 @@ async function loadLatest<T>(path: string, schema: z.ZodType<T>): Promise<Loaded
   }
 }
 
-function useSlotTimeline<T>(enabled: boolean, path: string, schema: z.ZodType<T>) {
+function useSlotTimeline<T>(enabled: boolean, path: string, schema: z.ZodMiniType<T>) {
   const timelineRef = useRef<SlotTimelineState<T>>({ status: 'idle', timeline: null, nowSec: 0 });
   const [version, setVersion] = useState(0);
 

@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { RainViewerResponseSchema } from '../utils/radarPhysics';
 import { fetchWithTimeout } from '../utils/networkUtils';
 import { isLibreWxrStuck, lonLatToTile, measureFrameChange, STUCK_CHECK_ZOOM } from '../utils/radarSampling';
@@ -62,7 +62,7 @@ async function fetchRadarSource(url: string): Promise<RadarData | null> {
 
     const parsed = RainViewerResponseSchema.safeParse(rawData);
     if (!parsed.success) {
-      console.error(`[Zod Validation Error] L'API ${url} ha canviat el format:`, parsed.error.format());
+      console.error(`[Zod Validation Error] L'API ${url} ha canviat el format:`, z.formatError(parsed.error));
       return null;
     }
     return parsed.data;

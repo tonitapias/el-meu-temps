@@ -1,6 +1,6 @@
 // src/services/weatherApi.ts
 import * as Sentry from "@sentry/react";
-import { ZodType, ZodTypeDef } from "zod"; 
+import * as z from "zod/mini";
 import { WeatherResponseSchema, AirQualitySchema } from "../schemas/weatherSchema";
 import { WeatherData, AirQualityData } from "../types/weather";
 import { fetchWithTimeout } from "../utils/networkUtils";
@@ -151,7 +151,7 @@ const normalizeModelKeys = <T = unknown>(data: unknown): T => {
     return normalized as T;
 };
 
-const validateData = <T>(schema: ZodType<T, ZodTypeDef, unknown>, data: unknown, context: string): T => {
+const validateData = <T>(schema: z.ZodMiniType<T>, data: unknown, context: string): T => {
     const cleanData = normalizeModelKeys<unknown>(data);
     const result = schema.safeParse(cleanData);
     
@@ -162,7 +162,7 @@ const validateData = <T>(schema: ZodType<T, ZodTypeDef, unknown>, data: unknown,
         Sentry.captureException(validationError, {
             tags: { type: 'schema_validation_fatal' },
             extra: { 
-                zodError: result.error.format(),
+                zodError: z.formatError(result.error),
                 rawKeys: typeof data === 'object' && data !== null ? Object.keys(data as object) : 'not-object'
             }
         });

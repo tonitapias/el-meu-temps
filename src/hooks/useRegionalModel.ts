@@ -1,6 +1,6 @@
 // src/hooks/useRegionalModel.ts
 import { useState, useCallback, useRef } from 'react';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { getRegionalHDData } from '../services/weatherApi';
 import { buildModelSuffixRegex, type RegionalModel } from '../constants/regionalModels';
 
@@ -10,56 +10,60 @@ const MODEL_SUFFIX_REGEX = buildModelSuffixRegex();
 // ESQUEMES DE VALIDACIÓ ZOD (MUR DE CONTENCIÓ)
 // ==========================================
 // Aquest esquema és intencionadament més estricte que HourlyDataSchema
-// (weatherSchema.ts): allà CADA camp té `.catch(...)` perquè el forecast
+// (weatherSchema.ts): allà CADA camp té `z.catch(...)` perquè el forecast
 // principal (4 models) no pot fallar mai del tot encara que un camp vingui
 // malament. Aquí, en canvi, un `time` absent o trencat ha de tombar TOT
 // el parse — és preferible mostrar "Senyal Perduda" que un modal amb
 // arrays de mides incoherents. Per això mantenim un esquema propi.
 
-// Validem les matrius amb suport total per valors nuls i buits (Doctrina Risc Zero)
-const regionalModelHourlySchema = z.object({
-  // Acceptem tant timestamps (números) com strings ISO, i ho unifiquem tot a ISO.
-  time: z.array(z.union([z.number(), z.string()])).transform((times) =>
+// Acceptem tant timestamps (números) com strings ISO, i ho unifiquem tot a ISO.
+const isoTimes = () => z.pipe(
+  z.array(z.union([z.number(), z.string()])),
+  z.transform((times: (number | string)[]) =>
     times.map((t) => typeof t === 'number' ? new Date(t * 1000).toISOString() : t)
   ),
-  temperature_2m: z.array(z.number().nullable()).optional(),
-  apparent_temperature: z.array(z.number().nullable()).optional(),
-  precipitation: z.array(z.number().nullable()).optional(),
-  visibility: z.array(z.number().nullable()).optional(),
-  wind_speed_10m: z.array(z.number().nullable()).optional(),
-  wind_gusts_10m: z.array(z.number().nullable()).optional(),
-  wind_direction_10m: z.array(z.number().nullable()).optional(),
-  relative_humidity_2m: z.array(z.number().nullable()).optional(),
-  weather_code: z.array(z.number().nullable()).optional(),
-  cloud_cover_low: z.array(z.number().nullable()).optional(),
-  cloud_cover_mid: z.array(z.number().nullable()).optional(),
-  cloud_cover_high: z.array(z.number().nullable()).optional(),
-  cape: z.array(z.number().nullable()).optional(),
-  freezing_level_height: z.array(z.number().nullable()).optional(),
-  is_day: z.array(z.number().nullable()).optional(),
-}).passthrough();
+);
+// Validem les matrius amb suport total per valors nuls i buits (Doctrina Risc Zero)
+const nullableNumbers = () => z.optional(z.array(z.nullable(z.number())));
 
-const minutely15Schema = z.object({
+const regionalModelHourlySchema = z.looseObject({
+  time: isoTimes(),
+  temperature_2m: nullableNumbers(),
+  apparent_temperature: nullableNumbers(),
+  precipitation: nullableNumbers(),
+  visibility: nullableNumbers(),
+  wind_speed_10m: nullableNumbers(),
+  wind_gusts_10m: nullableNumbers(),
+  wind_direction_10m: nullableNumbers(),
+  relative_humidity_2m: nullableNumbers(),
+  weather_code: nullableNumbers(),
+  cloud_cover_low: nullableNumbers(),
+  cloud_cover_mid: nullableNumbers(),
+  cloud_cover_high: nullableNumbers(),
+  cape: nullableNumbers(),
+  freezing_level_height: nullableNumbers(),
+  is_day: nullableNumbers(),
+});
+
+const minutely15Schema = z.optional(z.looseObject({
   // No tots els 13 models retornen minutely_15 (és nowcasting d'AROME, no
   // pas de tots) — un `time` absent o corrupte aquí NOMÉS ha de buidar
   // aquest bloc secundari, mai tombar tot el modal (a diferència de
   // `regionalModelHourlySchema`, on `time` sí és crític).
-  time: z.array(z.union([z.number(), z.string()])).transform((times) =>
-    times.map((t) => typeof t === 'number' ? new Date(t * 1000).toISOString() : t)
-  ).catch(() => []),
-  precipitation: z.array(z.number().nullable()).optional(),
-}).passthrough().optional();
+  time: z.catch(isoTimes(), () => []),
+  precipitation: nullableNumbers(),
+}));
 
 // L'esquema principal netejat
-const regionalModelDataSchema = z.object({
+const regionalModelDataSchema = z.looseObject({
   hourly: regionalModelHourlySchema,
   minutely_15: minutely15Schema,
-  hourly_units: z.record(z.string()).optional(),
-  elevation: z.number().optional().default(0),
+  hourly_units: z.optional(z.record(z.string(), z.string())),
+  elevation: z._default(z.optional(z.number()), 0),
   // [FIX PRECISIÓ] Calia per saber quines hores són "avui"/"demà" a la ubicació
   // consultada (que no és necessàriament l'hora de qui mira la pantalla).
-  utc_offset_seconds: z.number().optional(),
-}).passthrough();
+  utc_offset_seconds: z.optional(z.number()),
+});
 
 // Inferència de tipatge estrictament segur
 export type RegionalModelData = z.infer<typeof regionalModelDataSchema>;

@@ -1,21 +1,21 @@
 import type { Expression } from 'mapbox-gl';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 // --- SCHEMAS ---
 export const RadarFrameSchema = z.object({
-  time: z.number().nullable(),
+  time: z.nullable(z.number()),
   path: z.string(),
 });
 
 export const RainViewerResponseSchema = z.object({
   host: z.string(),
-  radar: z.object({
-    past: z.array(RadarFrameSchema).default([]),
-    nowcast: z.array(RadarFrameSchema).default([]),
-  }).optional(),
-  satellite: z.object({
-    infrared: z.array(RadarFrameSchema).default([]),
-  }).optional(),
+  radar: z.optional(z.object({
+    past: z._default(z.array(RadarFrameSchema), []),
+    nowcast: z._default(z.array(RadarFrameSchema), []),
+  })),
+  satellite: z.optional(z.object({
+    infrared: z._default(z.array(RadarFrameSchema), []),
+  })),
 });
 
 // --- TYPES ---
@@ -276,9 +276,11 @@ export function hdRoute(variant: HdVariant, agency: HdAgency | 'airmass'): strin
   return cfg.gibsProduct ? `${cfg.route}/${agency}/${cfg.gibsProduct}` : cfg.route;
 }
 
+const positiveInt = () => z.int().check(z.positive());
+
 const SlotLatestSchema = z.object({
-  latest: z.number().int().positive(),
-  cadence: z.number().int().positive(),
+  latest: positiveInt(),
+  cadence: positiveInt(),
   source: z.enum(['caps', 'computed']),
 });
 
@@ -287,27 +289,27 @@ const SlotLatestSchema = z.object({
 // força) i la franja més nova que es pot demanar. `colour`: la de GeoColour,
 // null si no està disponible (llavors el mode color mostra l'IR); absent en
 // un worker anterior.
-export const HdTimelineSchema = SlotLatestSchema.extend({
+export const HdTimelineSchema = z.extend(SlotLatestSchema, {
   layer: z.enum(['mtg', 'msg']),
-  colour: SlotLatestSchema.nullable().optional(),
+  colour: z.optional(z.nullable(SlotLatestSchema)),
 });
 export type HdTimeline = z.infer<typeof HdTimelineSchema>;
 
 // Resposta de /lightning/latest: null si el Lightning Imager va endarrerit
 // més d'1 h (la capa i l'avís de llamps no es mostren).
-export const LightningLatestSchema = SlotLatestSchema.nullable();
+export const LightningLatestSchema = z.nullable(SlotLatestSchema);
 export type LightningLatest = z.infer<typeof LightningLatestSchema>;
 
 // Resposta de /hd/goes/latest i /hd/himawari/latest: per a l'IR i el color
 // (GeoColor; null a Himawari o si va endarrerit), les franges que GIBS té de
 // les últimes 4 h (GIBS en salta alguna) fins a la més nova que es pot
 // demanar.
-const GibsProductTimelineSchema = SlotLatestSchema.extend({
-  slots: z.array(z.number().int().positive()),
+const GibsProductTimelineSchema = z.extend(SlotLatestSchema, {
+  slots: z.array(positiveInt()),
 });
 export const GibsTimelineSchema = z.object({
   ir: GibsProductTimelineSchema,
-  colour: GibsProductTimelineSchema.nullable(),
+  colour: z.nullable(GibsProductTimelineSchema),
 });
 export type GibsTimeline = z.infer<typeof GibsTimelineSchema>;
 
@@ -424,8 +426,8 @@ export const AIRMASS_SOURCES: Record<AirmassSource, AirmassSourceConfig> = {
 // MSG va 90 min o més endarrerit (es mostra el mosaic); `ring` null si el
 // mosaic fa 12 h que no surt.
 export const AirmassLatestSchema = z.object({
-  msg: SlotLatestSchema.nullable(),
-  ring: SlotLatestSchema.nullable(),
+  msg: z.nullable(SlotLatestSchema),
+  ring: z.nullable(SlotLatestSchema),
 });
 export type AirmassLatest = z.infer<typeof AirmassLatestSchema>;
 

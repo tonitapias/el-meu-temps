@@ -3,7 +3,7 @@
 // fitxers .om que Open-Meteo publica al seu dipòsit obert d'AWS (sense quota de l'API, CORS obert). Aquí hi ha
 // només la part pura: quin model, quin fitxer, quina hora i quins colors. La capa és a
 // hooks/radar/useSurfaceTemperature.ts, i la biblioteca que llegeix els fitxers es baixa només en activar-la.
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { selectRegionalModel, type RegionalModel } from '../constants/regionalModels';
 import { getAbsoluteColor } from './temperatureColors';
 import { BAND_CENTERS } from './temperatureChart';
@@ -82,7 +82,7 @@ export const surfaceTempTiersFor = (models: SurfaceTempModels, view: ViewBounds)
 // latest.json de cada model: la passada més nova i les hores que té.
 export const SpatialLatestSchema = z.object({
   reference_time: z.string(),
-  valid_times: z.array(z.string()).min(1)
+  valid_times: z.array(z.string()).check(z.minLength(1))
 });
 export type SpatialLatest = z.infer<typeof SpatialLatestSchema>;
 

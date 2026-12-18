@@ -1,5 +1,5 @@
 // src/utils/regionalModelEngine.ts
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import type { ExtendedWeatherData, StrictHourlyWeather, StrictCurrentWeather } from '../types/weatherLogicTypes';
 import { HourlyDataSchema, CurrentDataSchema } from '../schemas/weatherSchema';
 import { buildModelSuffixRegex, REGIONAL_FREEZING_FLAG_KEY, REGIONAL_TEMP_FLAG_KEY, type RegionalModel } from '../constants/regionalModels';
@@ -7,12 +7,12 @@ import { MEASURABLE_RAIN_MM, rainProbabilityWithModelEvidence } from './rainEvid
 
 // --- 1. SCHEMAS & TIPUS INTERNS (Idèntic a l'original per seguretat) ---
 const RegionalModelCleanedSchema = z.object({
-    current: CurrentDataSchema.optional(),
-    hourly: HourlyDataSchema.optional(),
-    minutely_15: z.object({
+    current: z.optional(CurrentDataSchema),
+    hourly: z.optional(HourlyDataSchema),
+    minutely_15: z.optional(z.looseObject({
         time: z.array(z.string()),
-        precipitation: z.array(z.number().nullable())
-    }).passthrough().optional()
+        precipitation: z.array(z.nullable(z.number()))
+    }))
 });
 
 type CleanedSource = z.infer<typeof RegionalModelCleanedSchema>;
