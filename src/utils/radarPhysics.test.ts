@@ -190,7 +190,7 @@ describe('hdAgencyForPoint', () => {
 });
 
 describe('getCloudSource', () => {
-  const base = { precip: true, satIR: false, hdGoes: false, hdMeteosat: false, hdHimawari: false, night: true, labels: false, nasaReal: false, nasaFires: false, terrain3D: false, lightning: true, hdColour: false, airmass: false, airmassSurface: false };
+  const base = { precip: true, satIR: false, hdGoes: false, hdMeteosat: false, hdHimawari: false, night: true, labels: false, nasaReal: false, nasaFires: false, terrain3D: false, lightning: true, hdColour: false, airmass: false, airmassSurface: false, isobars: false, isobarsUpper: false };
   it('llegeix la font de núvols dels booleans', () => {
     expect(getCloudSource(base)).toBe('none');
     expect(getCloudSource({ ...base, satIR: true })).toBe('global');

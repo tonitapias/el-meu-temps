@@ -29,7 +29,9 @@ export const DEFAULT_OVERLAYS: Overlays = {
   lightning: true,
   hdColour: false,
   airmass: false,
-  airmassSurface: false
+  airmassSurface: false,
+  isobars: false,
+  isobarsUpper: false
 };
 
 type SavedBase = Exclude<BaseLayerType, 'black_marble'>;
@@ -47,11 +49,14 @@ interface SavedRadarLayers {
   labels: boolean;
   nasaFires: boolean;
   nasaReal: boolean;
+  isobars: boolean;
+  // Isobares «En alçada» (isohipses de 500 hPa) en lloc d'«En superfície».
+  isobarsUpper: boolean;
 }
 
 const SAVED_BASES: readonly SavedBase[] = ['dark', 'light', 'relief', 'sat_optic'];
 const CLOUD_CHOICES: readonly CloudChoice[] = ['none', 'global', 'hd', 'airmass'];
-const FLAGS = ['hdColour', 'airmassSurface', 'precip', 'lightning', 'night', 'labels', 'nasaFires', 'nasaReal'] as const;
+const FLAGS = ['hdColour', 'airmassSurface', 'precip', 'lightning', 'night', 'labels', 'nasaFires', 'nasaReal', 'isobars', 'isobarsUpper'] as const;
 
 const readSaved = (): Partial<SavedRadarLayers> => {
   const raw = readStorage(RADAR_LAYERS_KEY);
@@ -106,12 +111,14 @@ export function saveRadarLayers(base: BaseLayerType, overlays: Overlays): void {
     night: overlays.night,
     labels: overlays.labels,
     nasaFires: overlays.nasaFires,
-    nasaReal: overlays.nasaReal
+    nasaReal: overlays.nasaReal,
+    isobars: overlays.isobars,
+    isobarsUpper: overlays.isobarsUpper
   };
   writeStorage(RADAR_LAYERS_KEY, JSON.stringify(saved));
 }
 
 // Capes actives que mostra el botó de capes (els núvols compten com una).
 export const countActiveLayers = (o: Overlays): number =>
-  [o.precip, o.lightning, getCloudSource(o) !== 'none', o.night, o.labels, o.terrain3D, o.nasaFires, o.nasaReal]
+  [o.precip, o.lightning, getCloudSource(o) !== 'none', o.night, o.labels, o.terrain3D, o.nasaFires, o.nasaReal, o.isobars]
     .filter(Boolean).length;

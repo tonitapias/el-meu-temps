@@ -9,7 +9,8 @@ import {
   Flame,
   Mountain,
   Zap,
-  MapPin
+  MapPin,
+  Gauge
 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import {
@@ -260,7 +261,8 @@ export function RadarLayerMenu({
     { key: 'labels', icon: TypeIcon, label: t('layerLabelsShort', 'Noms'), desc: t('layerLabelsDesc', 'Noms de ciutats, regions i països'), accent: 'cyan' },
     { key: 'terrain3D', icon: Mountain, label: t('layerTerrainShort', 'Relleu 3D'), desc: t('layerTerrainDesc', 'Aixeca les muntanyes i inclina el mapa'), accent: 'emerald' },
     { key: 'nasaFires', icon: Flame, label: t('layerFiresShort', 'Focs'), desc: t('layerFiresDesc', 'Incendis detectats per satèl·lit el dia abans'), accent: 'orange' },
-    { key: 'nasaReal', icon: Camera, label: t('layerNasaShort', 'Foto NASA'), desc: t('layerNasaDesc', 'Color real del darrer dia complet, no en directe'), accent: 'cyan' }
+    { key: 'nasaReal', icon: Camera, label: t('layerNasaShort', 'Foto NASA'), desc: t('layerNasaDesc', 'Color real del darrer dia complet, no en directe'), accent: 'cyan' },
+    { key: 'isobars', icon: Gauge, label: t('layerIsobarsShort', 'Isobares'), desc: t('layerIsobarsDesc', "Pressió a nivell del mar (ECMWF): més línies com més t'hi acostes"), accent: 'indigo' }
   ];
   const hintItem = moreItems.find((item) => item.key === hintKey);
 
@@ -485,7 +487,7 @@ export function RadarLayerMenu({
 
             {/* 4. Més capes */}
             <Section id={ids.more} title={t('layersMoreTitle', 'Més capes')}>
-              <div className="grid grid-cols-5 gap-1.5">
+              <div className="grid grid-cols-6 gap-1.5">
                 {moreItems.map(({ key, icon: Icon, label, desc, accent }) => {
                   const on = overlays[key];
                   return (
@@ -513,6 +515,28 @@ export function RadarLayerMenu({
                   t('layersMoreHint', 'Toca una capa: aquí veuràs què mostra')
                 )}
               </p>
+
+              {/* Isobares: pressió a nivell del mar o isohipses de 500 hPa (com el nivell de les masses d'aire). */}
+              {overlays.isobars && (
+                <div role="radiogroup" aria-label={t('isobarLevelLabel', 'Nivell de les isobares')} className="mt-2 grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/10">
+                  {([false, true] as const).map((upper) => {
+                    const selected = overlays.isobarsUpper === upper;
+                    return (
+                      <button
+                        key={upper ? 'upper' : 'surface'}
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => { if (!selected) toggleOverlay('isobarsUpper'); }}
+                        className={`h-8 sm:h-7 rounded-lg border text-xs font-semibold transition-colors ${FOCUS} ${
+                          selected ? 'bg-indigo-500/20 border-indigo-400/50 text-indigo-50' : 'border-transparent text-slate-400 hover:text-white hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        {upper ? t('isobarLevelUpper', 'En alçada · 500 hPa') : t('isobarLevelSurface', 'En superfície')}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </Section>
 
           </div>

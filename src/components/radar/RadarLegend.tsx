@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronUp, CloudRain, Snowflake, Thermometer, Zap } from 'lucide-react';
+import { ChevronDown, ChevronUp, CloudRain, Gauge, Snowflake, Thermometer, Zap } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { RAIN_OVER_TEMP_LEGEND_COLORS, SURFACE_TEMP_LEGEND_TICKS, surfaceTempLegendGradient } from '../../utils/surfaceTemperature';
 
@@ -85,17 +85,37 @@ interface RadarLegendProps {
   surfaceTempModel?: string | null;
   surfaceTempTime?: string | null;
   surfaceTempState?: 'off' | 'loading' | 'ready' | 'error';
+  /** Isobares actives: interval al zoom actual, hora del model que es veu (null mentre carrega) i estat. */
+  showIsobars?: boolean;
+  isobarStep?: number;
+  isobarTime?: string | null;
+  isobarState?: 'off' | 'loading' | 'ready' | 'error';
+  /** Les línies que es veuen són les isohipses de 500 hPa (en dam), no les isobares. */
+  isobarUpper?: boolean;
+}
+
+// Mostra de les isobares: una línia fina i una de gruixuda (cada 20 hPa), amb el vorell fosc de la capa.
+function IsobarSample() {
+  return (
+    <svg aria-hidden="true" width="32" height="10" viewBox="0 0 32 10" className="shrink-0">
+      <path d="M1 3.5 C 9 0.5, 17 6.5, 31 2.5" fill="none" stroke="rgba(15,23,42,0.6)" strokeWidth="3" strokeLinecap="round" />
+      <path d="M1 3.5 C 9 0.5, 17 6.5, 31 2.5" fill="none" stroke="rgba(255,255,255,0.92)" strokeWidth="1" strokeLinecap="round" />
+      <path d="M1 8 C 9 5, 17 11, 31 7" fill="none" stroke="rgba(15,23,42,0.6)" strokeWidth="3.6" strokeLinecap="round" />
+      <path d="M1 8 C 9 5, 17 11, 31 7" fill="none" stroke="rgba(255,255,255,0.92)" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
 }
 
 export function RadarLegend({
   showPrecip, showLightning, palette = 'nexrad', showAirmass = false, airmassTime = null,
-  showSurfaceTemp = false, surfaceTempModel = null, surfaceTempTime = null, surfaceTempState = 'off'
+  showSurfaceTemp = false, surfaceTempModel = null, surfaceTempTime = null, surfaceTempState = 'off',
+  showIsobars = false, isobarStep = 4, isobarTime = null, isobarState = 'off', isobarUpper = false
 }: RadarLegendProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const cardId = useId();
 
-  if (!showPrecip && !showLightning && !showAirmass && !showSurfaceTemp) return null;
+  if (!showPrecip && !showLightning && !showAirmass && !showSurfaceTemp && !showIsobars) return null;
   const showScale = showPrecip || showLightning;
   const rainColors = palette === 'rainviewer' ? RAINVIEWER_LEGEND_COLORS
     : palette === 'overTemperature' ? RAIN_OVER_TEMP_LEGEND_COLORS : RAIN_LEGEND_COLORS;
@@ -112,7 +132,9 @@ export function RadarLegend({
       >
         {showPrecip
           ? <Steps colors={rainColors.slice(1, 10)} className="w-8" />
-          : <span aria-hidden="true" className="w-8 h-1.5 rounded-sm" style={{ background: showLightning ? LIGHTNING_GRADIENT : showSurfaceTemp ? SURFACE_TEMP_GRADIENT : AIRMASS_GRADIENT }} />}
+          : showLightning || showSurfaceTemp || showAirmass
+            ? <span aria-hidden="true" className="w-8 h-1.5 rounded-sm" style={{ background: showLightning ? LIGHTNING_GRADIENT : showSurfaceTemp ? SURFACE_TEMP_GRADIENT : AIRMASS_GRADIENT }} />
+            : <IsobarSample />}
         {t('legendTitle', 'Llegenda')}
         <ChevronUp className="w-3 h-3" aria-hidden="true" />
       </button>
@@ -198,6 +220,33 @@ export function RadarLegend({
           <p className="mt-1.5 max-w-[14rem] whitespace-normal leading-snug text-slate-400">
             {t('legendSurfaceTempHint', 'Previsió del model per a aquesta hora, no una mesura')}
           </p>
+        </div>
+      )}
+      {showIsobars && (
+        <div data-testid="isobars-legend" className={showScale || showAirmass || showSurfaceTemp ? 'mt-2 pt-1.5 border-t border-white/10' : ''}>
+          <span className="flex items-center gap-1 whitespace-nowrap text-slate-200">
+            <Gauge className="w-3 h-3 text-indigo-300 shrink-0" aria-hidden="true" />
+            {isobarUpper ? t('legendIsohypses', 'Isohipses 500 hPa') : t('legendIsobars', 'Isobares')}
+            {isobarState === 'error'
+              ? <span className="text-slate-400">· {t('legendIsobarsError', 'no disponibles')}</span>
+              : isobarTime
+                ? <span className="text-slate-400">· ECMWF · {isobarTime}</span>
+                : <span className="text-slate-400">· {t('legendSurfaceTempLoading', 'carregant…')}</span>}
+          </span>
+          <span className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-slate-400">
+            <IsobarSample />
+            {isobarUpper
+              ? t('legendIsohypsesStep', { step: isobarStep, defaultValue: 'cada {{step}} dam · la gruixuda, cada 20' })
+              : t('legendIsobarsStep', { step: isobarStep, defaultValue: 'cada {{step}} hPa · la gruixuda, cada 20' })}
+          </span>
+          {/* Centres: els mateixos colors que les lletres del mapa fosc (ISOBAR_COLORS a utils/isobars.ts). */}
+          <span className="mt-1.5 flex items-center gap-1 whitespace-nowrap text-slate-400">
+            <b className="text-[12px] font-bold text-sky-300">{t('isobarHighLetter', 'A')}</b> {t('legendIsobarsHigh', 'alta')}
+            <span aria-hidden="true">·</span>
+            <b className="text-[12px] font-bold text-rose-400">{t('isobarLowLetter', 'B')}</b> {t('legendIsobarsLow', 'baixa')}
+            <span aria-hidden="true">·</span>
+            {isobarUpper ? t('legendIsohypsesCentre', 'alçada al centre') : t('legendIsobarsCentre', 'pressió al centre')}
+          </span>
         </div>
       )}
     </div>
