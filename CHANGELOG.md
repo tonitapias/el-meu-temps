@@ -1,8 +1,29 @@
 # Registre de canvis
 
-Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.78.0...v3.79.0](https://github.com/tonitapias/meteoai/compare/v3.78.0...v3.79.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
+Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.79.0...v3.80.0](https://github.com/tonitapias/meteoai/compare/v3.79.0...v3.80.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
 
 Les seccions «Millores publicades entre la vX i la vY» recullen el que es va publicar sense canviar de versió. Les de la v3.26.0 i la v3.9.9, al final, són les notes de les primeres *releases*, tal com es van escriure.
+
+## 🌀 Novetats de la v3.80.0: les isobares, al radar
+
+- **Isobares al mapa del radar.** Una capa nova a «Més capes»: la pressió a nivell del mar de l'ECMWF, com als mapes del temps. De lluny hi ha una línia cada 4 hPa; a partir del zoom 6, cada 2, i a partir del 7, cada 1. La gruixuda és cada 20 i totes porten la xifra.
+- **Les altes i les baixes, amb la pressió del centre.** A i B (H i L en anglès; A i D en francès). Les grans, com un anticicló o una borrasca atlàntica, surten des de la vista del món, i les petites en acostar-s'hi. A muntanya, on la pressió reduïda al nivell del mar fa soroll, no hi surten altes ni baixes que no existeixen.
+- **També en alçada.** Amb les isobares enceses, el selector **En superfície | En alçada · 500 hPa** mostra les isohipses de 500 hPa, en decàmetres: on són les DANA, els tàlvegs i les dorsals.
+- **S'anima amb el radar.** Cada fotograma mostra l'hora del model més propera (l'ECMWF en dona una cada 3 hores), i la llegenda diu de quina hora és, cada quant va cada línia i què volen dir les lletres. És una previsió, no una mesura.
+- **Lleugera.** Es llegeix només la zona que es veu, uns 200–270 KB per hora, dels mateixos fitxers d'Open-Meteo que la temperatura en superfície, i les línies es calculen en segon pla: el mapa no s'encalla mentre es mou.
+- Línies blanques sobre el Fosc, el Satèl·lit i les Masses d'aire, i gris fosc sobre el Clar i el Relleu. Les capes desades recorden si les isobares eren en superfície o en alçada. Als quatre idiomes.
+
+## 🛠️ Millores publicades entre la v3.79.0 i la v3.80.0
+
+- **El tauler surt en arribar la previsió, sense esperar la qualitat de l'aire.** Amb el servidor de l'aire lent, els reintents feien esperar el tauler fins a uns 40 s quan la previsió ja hi era; ara surt en un segon i la qualitat de l'aire s'hi afegeix quan arriba. Mentre no arriba, el giny diu «Carregant…» (no «N/D»), i al cap de 10 s, «N/D»; si arriba més tard, s'hi posa sense recarregar.
+- **La qualitat de l'aire ja no surt a 0 quan el model europeu publica dades buides.** Des del 14 de desembre el CAMS Europa dona tots els contaminants a 0 a tot Europa, i el giny deia «AQI 0 · Bona» a Barcelona quan el CAMS global hi dona 46 (moderada). Ara, si tots arriben a 0, es demanen al CAMS global.
+- **Cada lloc gasta un 37 % menys de consultes d'Open-Meteo.** Els models de comparació ja no demanen dades que es llençaven: d'unes 41 consultes per lloc a unes 26. I si falla la comparació de models, la previsió surt igualment amb el model principal.
+- **Si la previsió no arriba, l'avís diu per què i deixa tornar-ho a provar.** Sense connexió, Open-Meteo que no respon, massa consultes o una connexió massa lenta, en l'idioma de l'app i amb un botó «Torna-ho a provar»; sense connexió, es torna a provar tot sol quan torna.
+- **L'app ja no queda en blanc després d'una publicació.** Una pàgina que ja era oberta demanava trossos de codi que ja no eren al servidor: ara es torna a carregar sola un cop o ho diu amb un botó «Torna a carregar». Qualsevol altre error que aturi l'app mostra també un missatge.
+- **Menys per baixar a cada versió.** El radar ja no necessita i18next (el bloc principal fa 51 KB menys), i React i Sentry van en blocs propis que no canvien a cada publicació: el bloc que sí que canvia passa de 256 a 131 KB comprimits.
+- **La benvinguda diu quants models són.** «Fins a cinc models: quatre de mundials i, si n'hi ha, un d'alta resolució que cobreix la teva zona», en lloc de «cinc models mundials» i «el model nacional». «Com funciona» també parla dels quatre globals i dels 14 models regionals.
+- **Textos que ja no surten tallats ni tapats.** La màxima i la mínima del gràfic de 24 h ja no es tapen entre elles ni amb el nom del dia, i aquest ja no se surt per la vora dreta; a 320 px, la llista de 7 dies mostra el nom sencer del dia; en francès, la pestanya de la previsió és «Prévision», sencera.
+- **A mitjanit, «Aquesta nit» ja no dona dues postes de lluna diferents.** Si la sortida o la posta d'aquesta nit ja han passat, la frase les diu en passat.
 
 ## 🌡️ Novetats de la v3.79.0: la temperatura en superfície, al radar
 

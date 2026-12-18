@@ -112,6 +112,9 @@ const settlementSize = (big: number, mid: number, small: number, tiny: number): 
 const sizeAt = (country: number, state: number, settlement: Expr): Expr =>
   ['match', ['get', 'class'], COUNTRY_CLASSES, country, STATE_CLASSES, state, settlement];
 
+// Lletra dels noms de pobles i ciutats; també la dels números de les isobares.
+export const PLACE_LABEL_FONT = ['DIN Pro Medium', 'Arial Unicode MS Regular'];
+
 export function buildPlaceLabelLayout(lang: Language, visible: boolean): NonNullable<SymbolLayerSpecification['layout']> {
   return {
     visibility: visible ? 'visible' : 'none',
@@ -120,7 +123,7 @@ export function buildPlaceLabelLayout(lang: Language, visible: boolean): NonNull
       'match', ['get', 'class'],
       COUNTRY_CLASSES, ['literal', ['DIN Pro Bold', 'Arial Unicode MS Bold']],
       STATE_CLASSES, ['literal', ['DIN Pro Regular', 'Arial Unicode MS Regular']],
-      ['literal', ['DIN Pro Medium', 'Arial Unicode MS Regular']],
+      ['literal', PLACE_LABEL_FONT],
     ],
     'text-size': [
       'interpolate', ['linear'], ['zoom'],

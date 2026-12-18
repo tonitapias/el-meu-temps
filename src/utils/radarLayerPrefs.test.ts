@@ -49,6 +49,18 @@ describe('radarLayerPrefs', () => {
     expect([o.airmass, o.airmassSurface]).toEqual([true, true]);
   });
 
+  it('les isobares es recorden', () => {
+    saveRadarLayers('dark', { ...DEFAULT_OVERLAYS, isobars: true });
+    expect(loadRadarLayers(...BCN).overlays.isobars).toBe(true);
+    expect(loadRadarLayers(...BCN).overlays.isobarsUpper).toBe(false);
+    saveRadarLayers('dark', { ...DEFAULT_OVERLAYS, isobars: true, isobarsUpper: true });
+    expect(loadRadarLayers(...BCN).overlays.isobarsUpper).toBe(true);
+    // El nivell no és una capa més: no suma al botó.
+    expect(countActiveLayers({ ...DEFAULT_OVERLAYS, isobars: true, isobarsUpper: true })).toBe(5);
+    saveRadarLayers('dark', DEFAULT_OVERLAYS);
+    expect(loadRadarLayers(...BCN).overlays.isobars).toBe(false);
+  });
+
   it('sense núvols es recorda com a "Cap"', () => {
     saveRadarLayers('sat_optic', { ...DEFAULT_OVERLAYS, satIR: false });
     const o = loadRadarLayers(...BCN).overlays;
@@ -81,5 +93,6 @@ describe('radarLayerPrefs', () => {
     expect(countActiveLayers({ ...DEFAULT_OVERLAYS, satIR: false, hdMeteosat: true })).toBe(4);
     expect(countActiveLayers({ ...DEFAULT_OVERLAYS, satIR: false })).toBe(3);
     expect(countActiveLayers({ ...DEFAULT_OVERLAYS, labels: true, terrain3D: true, nasaFires: true, nasaReal: true })).toBe(8);
+    expect(countActiveLayers({ ...DEFAULT_OVERLAYS, isobars: true })).toBe(5);
   });
 });

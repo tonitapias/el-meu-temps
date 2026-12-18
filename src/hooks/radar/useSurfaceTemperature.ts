@@ -7,12 +7,11 @@
 import { useEffect, useRef, useState, MutableRefObject } from 'react';
 import type { Map, MapSourceDataEvent } from 'mapbox-gl';
 import { Z_LAYERS } from '../../utils/radarPhysics';
+import { loadSpatialLatest as loadLatest } from './spatialLatest';
 import {
   SURFACE_TEMP_OPACITY,
-  SpatialLatestSchema,
   nearestValidTime,
   spatialFileUrl,
-  spatialLatestUrl,
   surfaceTempColorScale,
   surfaceTempModelsFor,
   surfaceTempTiersFor,
@@ -39,23 +38,6 @@ const loadLib = () => {
     libPromise.catch(() => { libPromise = null; });
   }
   return libPromise;
-};
-
-// --- latest.json: 10 minuts de memòria (una passada nova surt cada hora o tres) ---
-const LATEST_TTL_MS = 10 * 60 * 1000;
-const latestCache = new globalThis.Map<string, { at: number; promise: Promise<SpatialLatest> }>();
-const loadLatest = (domain: string): Promise<SpatialLatest> => {
-  const hit = latestCache.get(domain);
-  if (hit && Date.now() - hit.at < LATEST_TTL_MS) return hit.promise;
-  const promise = fetch(spatialLatestUrl(domain))
-    .then((r) => {
-      if (!r.ok) throw new Error(`latest.json ${domain}: ${r.status}`);
-      return r.json();
-    })
-    .then((json) => SpatialLatestSchema.parse(json));
-  latestCache.set(domain, { at: Date.now(), promise });
-  promise.catch(() => latestCache.delete(domain));
-  return promise;
 };
 
 type Tier = 'global' | 'hd';

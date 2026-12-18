@@ -37,6 +37,8 @@ import { useRadarAnimation } from '../hooks/radar/useRadarAnimation';
 import { useMapLifecycle } from '../hooks/radar/useMapLifecycle';
 import { useAirmassTimeline, useAmericasLightningTimeline, useGibsTimeline, useHdTimeline, useLightningTimeline } from '../hooks/radar/useHdTimeline';
 import { useSurfaceTemperature } from '../hooks/radar/useSurfaceTemperature';
+import { useIsobars } from '../hooks/radar/useIsobars';
+import { isobarThemeFor } from '../utils/isobars';
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
 
@@ -227,6 +229,21 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
     lon,
     frameTimestamp: currentFrameTimestamp
   });
+  // Isobares de l'ECMWF a l'hora del fotograma: blanques, i fosques sobre el mapa clar i el relleu. Les lletres de
+  // les altes i les baixes, les de l'idioma (A/B, H/L, A/D).
+  const highLetter = t('isobarHighLetter', 'A');
+  const lowLetter = t('isobarLowLetter', 'B');
+  const isobarLetters = useMemo(() => ({ high: highLetter, low: lowLetter }), [highLetter, lowLetter]);
+  const isobars = useIsobars({
+    mapRef,
+    styleReadyRef,
+    webglKey,
+    enabled: overlays.isobars,
+    level: overlays.isobarsUpper ? 'upper' : 'surface',
+    frameTimestamp: currentFrameTimestamp,
+    theme: isobarThemeFor(activeBaseLayer, overlays),
+    letters: isobarLetters
+  });
 
   // --- CONNECTORS FILLS (PONT ENTRE HOOKS) ---
 
@@ -349,7 +366,7 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
             >
               NOAA nowCOAST · NLDN/GLD360
             </a>
-            {/* Masses d'aire en superfície: camps dels models d'Open-Meteo (CC BY 4.0). */}
+            {/* Masses d'aire en superfície i isobares: camps dels models d'Open-Meteo (CC BY 4.0). */}
             <a
               href="https://open-meteo.com/"
               target="_blank"
@@ -371,6 +388,11 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
           surfaceTempModel={surfaceTemp.label}
           surfaceTempTime={surfaceTemp.validSec !== null ? formatTime(surfaceTemp.validSec) : null}
           surfaceTempState={surfaceTemp.state}
+          showIsobars={overlays.isobars}
+          isobarStep={isobars.step}
+          isobarUpper={isobars.level === 'upper'}
+          isobarTime={isobars.validSec !== null ? formatTime(isobars.validSec) : null}
+          isobarState={isobars.state}
         />
         <button
           onClick={() => setShowAttribution(v => !v)}

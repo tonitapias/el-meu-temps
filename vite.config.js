@@ -5,9 +5,9 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-// Biblioteques GPL-2.0 que van dins de la web publicada (la temperatura en superfície del radar). La GPL demana que la
-// còpia distribuïda porti el text de la llicència i digui on és el codi font: third-party-licenses.txt es genera a
-// cada compilació, amb les versions instal·lades (Dependabot les pot canviar).
+// Biblioteques GPL-2.0 que van dins de la web publicada (la temperatura en superfície i les isobares del radar). La GPL
+// demana que la còpia distribuïda porti el text de la llicència i digui on és el codi font: third-party-licenses.txt es
+// genera a cada compilació, amb les versions instal·lades (Dependabot les pot canviar).
 const GPL_PACKAGES = [
   { name: '@openmeteo/weather-map-layer', source: 'https://github.com/open-meteo/weather-map-layer' },
   { name: '@openmeteo/file-reader', source: 'https://github.com/open-meteo/typescript-omfiles' }
@@ -33,8 +33,8 @@ function thirdPartyLicenses() {
           'MeteoToni AI — llicències de tercers / third-party licenses',
           '',
           'El codi de MeteoToni AI és MIT: https://github.com/tonitapias/meteoai',
-          "La capa de temperatura en superfície del radar fa servir aquestes biblioteques, sota la GNU GPL 2.0:",
-          'The radar surface temperature layer uses these libraries, under the GNU GPL v2.0:',
+          "Les capes de temperatura en superfície i d'isobares del radar fan servir aquestes biblioteques, sota la GNU GPL 2.0:",
+          'The radar surface temperature and isobar layers use these libraries, under the GNU GPL v2.0:',
           '',
           ...packages,
           '',
