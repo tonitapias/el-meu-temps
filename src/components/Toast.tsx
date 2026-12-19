@@ -57,7 +57,7 @@ export default function Toast({ message, type = 'info', onClose, duration = 3000
 
   return (
     // Z-index ultra elevat [9999] per garantir visibilitat sobre qualsevol component o mapa meteorològic
-    <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[9999] animate-in slide-in-from-top-5 fade-in duration-300 pointer-events-none">
+    <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[9999] duration-300 pointer-events-none">
        
        {/* Base de comandament: bg-black/60 + backdrop-blur-xl */}
        <div className={`flex items-center gap-3 px-5 py-3 rounded-xl backdrop-blur-xl bg-black/60 border pointer-events-auto transition-all ${wrapper}`}>

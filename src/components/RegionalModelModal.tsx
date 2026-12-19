@@ -230,7 +230,7 @@ export default function RegionalModelModal({ lat, lon, model, onClose, lang = 'c
         role="dialog"
         aria-modal="true"
         aria-labelledby="regional-model-modal-title"
-        className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 md:p-6 landscape:p-0 landscape:sm:p-4 bg-[#02040A]/95 backdrop-blur-3xl backdrop-saturate-150 animate-in fade-in duration-200"
+        className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 md:p-6 landscape:p-0 landscape:sm:p-4 bg-[#02040A]/95 backdrop-blur-3xl backdrop-saturate-150 duration-200"
     >
 
       <style>
@@ -248,7 +248,7 @@ export default function RegionalModelModal({ lat, lon, model, onClose, lang = 'c
           part proporcional del padding de l'overlay (1rem a sm i en apaïsat, 1.5rem a md) perquè
           els sostres segueixin sent el 88 % (retrat) i el 100 % (apaïsat) de la pantalla.
           MIN-H-0 evita l'overflow a iOS/Safari. */}
-      <div className="w-full h-[96%] sm:h-auto sm:max-h-[calc(88%+1.76rem)] md:max-h-[calc(88%+2.64rem)] landscape:h-full landscape:max-h-full landscape:sm:h-auto landscape:sm:max-h-[calc(100%+2rem)] landscape:rounded-none landscape:sm:rounded-[32px] max-w-sm md:max-w-3xl lg:max-w-5xl flex flex-col min-h-0 bg-gradient-to-br from-[#0f111a]/90 to-black/80 rounded-t-[24px] sm:rounded-[32px] border-t landscape:border-t-0 sm:border border-white/5 shadow-[0_8px_32px_rgba(0,0,0,0.5)] overflow-hidden transform-gpu translate-z-0 relative animate-in slide-in-from-bottom-8 sm:zoom-in-95 duration-300">
+      <div className="w-full h-[96%] sm:h-auto sm:max-h-[calc(88%+1.76rem)] md:max-h-[calc(88%+2.64rem)] landscape:h-full landscape:max-h-full landscape:sm:h-auto landscape:sm:max-h-[calc(100%+2rem)] landscape:rounded-none landscape:sm:rounded-[32px] max-w-sm md:max-w-3xl lg:max-w-5xl flex flex-col min-h-0 bg-gradient-to-br from-[#0f111a]/90 to-black/80 rounded-t-[24px] sm:rounded-[32px] border-t landscape:border-t-0 sm:border border-white/5 shadow-[0_8px_32px_rgba(0,0,0,0.5)] overflow-hidden transform-gpu translate-z-0 relative duration-300">
 
         {/* Matriu de fons espacial */}
         <div className={MATRIX_BG}></div>
@@ -306,7 +306,7 @@ export default function RegionalModelModal({ lat, lon, model, onClose, lang = 'c
             )}
 
             {regionalData && !loading && (
-                <div className="animate-in fade-in duration-500 flex flex-col relative z-10">
+                <div className="duration-500 flex flex-col relative z-10">
 
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-4 p-3 md:p-6 landscape:p-2 landscape:px-4 landscape:sm:p-6 bg-black/60 border-b border-white/5 sticky top-0 z-30 backdrop-blur-xl shadow-md">
 

@@ -48,8 +48,8 @@ interface DayDetailModalProps {
 type HoursView = 'column' | 'chart';
 
 // El marc del detall (fons, full, barra de dalt i creu). El comparteixen el marc buit del primer frame i el detall
-// complet, element per element: React hi reaprofita el DOM i el fade-in no torna a començar quan arriba el contingut.
-const FRAME_ROOT = 'fixed inset-0 z-[100] flex items-center justify-center p-0 sm:p-4 bg-[#03050a]/90 animate-in fade-in duration-200';
+// complet, element per element: React hi reaprofita el DOM i el marc no es torna a muntar quan arriba el contingut.
+const FRAME_ROOT = 'fixed inset-0 z-[100] flex items-center justify-center p-0 sm:p-4 bg-[#03050a]/90 duration-200';
 const FRAME_SHEET = 'relative w-full h-full sm:h-auto sm:max-w-2xl lg:max-w-5xl sm:max-h-[94vh] overflow-y-auto custom-scrollbar bg-[#0a0b11] sm:rounded-[2rem] sm:border sm:border-white/[0.07] shadow-2xl';
 const FRAME_INNER = 'relative min-h-full bg-gradient-to-b from-[#0e1018] to-[#0a0b11]';
 const FRAME_BAR = 'sticky top-0 z-20 h-14 flex items-center justify-between gap-3 pl-5 pr-2 sm:pl-6 sm:pr-3 bg-[#0e1018] border-b border-white/[0.05]';

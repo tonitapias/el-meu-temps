@@ -162,7 +162,7 @@ export function RadarLegend({
     <div
       id={cardId}
       data-testid="radar-legend"
-      className="pointer-events-auto rounded-lg bg-black/60 border border-white/15 px-2 pt-1 pb-1.5 text-[10px] font-mono leading-none text-slate-300 animate-in fade-in duration-150"
+      className="pointer-events-auto rounded-lg bg-black/60 border border-white/15 px-2 pt-1 pb-1.5 text-[10px] font-mono leading-none text-slate-300 duration-150"
     >
       <button
         type="button"

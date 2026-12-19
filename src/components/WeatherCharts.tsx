@@ -48,10 +48,10 @@ export const MinutelyPreciseChart = ({ data, label, lang = 'ca', currentPrecip: 
     // La targeta del tauler viu aquí i no a DashboardContent perquè el return null de dalt l'amagui també:
     // un embolcall pintat a fora quedava buit (una franja d'uns 42 px) cada vegada que no plou la pròxima hora.
     return (
-        <div className="bento-card p-5 animate-in zoom-in-95 duration-500 border border-indigo-500/30 bg-[#060913]/90 shadow-[0_10px_30px_rgba(30,27,75,0.6)] relative overflow-hidden preserve-3d">
+        <div className="bento-card p-5 duration-500 border border-indigo-500/30 bg-[#060913]/90 shadow-[0_10px_30px_rgba(30,27,75,0.6)] relative overflow-hidden preserve-3d">
             <div className="absolute inset-0 bg-indigo-500/5 animate-pulse pointer-events-none"></div>
             <div className="relative z-10 [transform:translateZ(10px)]">
-                <div className="w-full mt-3 bg-[#0a0b10]/90 rounded-2xl p-4 border border-white/5 shadow-[inset_0_2px_10px_rgba(0,0,0,0.5)] animate-in fade-in relative transform-gpu overflow-hidden">
+                <div className="w-full mt-3 bg-[#0a0b10]/90 rounded-2xl p-4 border border-white/5 shadow-[inset_0_2px_10px_rgba(0,0,0,0.5)] relative transform-gpu overflow-hidden">
                     <div className={MATRIX_BG}></div>
                     <div className="flex items-center justify-between mb-3 relative z-10">
                         <div className="flex items-center gap-2">

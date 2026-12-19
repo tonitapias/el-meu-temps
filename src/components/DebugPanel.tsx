@@ -283,7 +283,7 @@ const DebugPanel: React.FC<DebugPanelProps> = ({ weatherData, selectedRegionalMo
     return (
         <div
             style={{ left: `${position.x}px`, top: `${position.y}px`, maxHeight: `calc(100% - ${Math.max(0, position.y) + 12}px)` }}
-            className={`fixed flex flex-col p-3 bg-black/90 border ${isDragging ? 'border-green-400' : 'border-green-500/30'} text-green-400 font-mono text-[10px] rounded-lg shadow-2xl z-[9999] w-[290px] max-w-[calc(100%-16px)] backdrop-blur-md animate-in fade-in zoom-in-95 duration-200`}
+            className={`fixed flex flex-col p-3 bg-black/90 border ${isDragging ? 'border-green-400' : 'border-green-500/30'} text-green-400 font-mono text-[10px] rounded-lg shadow-2xl z-[9999] w-[290px] max-w-[calc(100%-16px)] backdrop-blur-md duration-200`}
             data-testid="debug-panel"
         >
             <h4

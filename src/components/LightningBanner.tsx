@@ -92,7 +92,7 @@ export default function LightningBanner({ lightning, lang, now, onShowRadar }: L
         : { box: 'bg-amber-950/90 border-amber-500/60 text-amber-100 ring-amber-500/20', glow: 'from-amber-500', icon: 'text-amber-300 drop-shadow-[0_0_12px_rgba(245,158,11,0.8)]', title: 'text-amber-200', button: 'border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-100' };
 
     return (
-        <div role="status" className={`relative flex items-start gap-3.5 p-3.5 sm:p-4 rounded-xl border overflow-hidden shadow-lg animate-in slide-in-from-top-2 duration-500 transform-gpu translate-z-0 ring-1 ring-inset ${tone.box}`}>
+        <div role="status" className={`relative flex items-start gap-3.5 p-3.5 sm:p-4 rounded-xl border overflow-hidden shadow-lg duration-500 transform-gpu translate-z-0 ring-1 ring-inset ${tone.box}`}>
             <div className={`absolute top-0 left-0 w-full h-full opacity-20 pointer-events-none bg-gradient-to-r ${tone.glow} to-transparent`} />
             <Zap className={`w-6 h-6 shrink-0 relative z-10 ${tone.icon}`} aria-hidden="true" />
             <div className="flex-1 min-w-0 relative z-10">

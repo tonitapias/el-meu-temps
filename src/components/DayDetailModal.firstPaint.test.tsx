@@ -53,7 +53,7 @@ describe('DayDetailModal → primer el marc, després el contingut', () => {
         await act(async () => { vi.advanceTimersByTime(40); });
 
         expect(screen.getByTestId('day-max')).toBeInTheDocument();
-        // El mateix element: el fade-in no torna a començar.
+        // El mateix element: el marc no es torna a muntar.
         expect(screen.getByRole('dialog')).toBe(dialog);
     });
 

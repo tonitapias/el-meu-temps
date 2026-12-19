@@ -312,7 +312,7 @@ const TacticalHazardBanner = ({ hazardType, riskLevel, ui, detail }: { hazardTyp
             isSevere 
                 ? 'bg-rose-950/90 border-rose-500/60 text-rose-100 ring-1 ring-inset ring-rose-500/20' 
                 : 'bg-amber-950/90 border-amber-500/60 text-amber-100 ring-1 ring-inset ring-amber-500/20'
-        } animate-in slide-in-from-top-2 duration-500 transform-gpu translate-z-0`}>
+        } duration-500 transform-gpu translate-z-0`}>
             
             <div className={`absolute top-0 left-0 w-full h-full opacity-20 pointer-events-none ${isSevere ? 'bg-gradient-to-r from-rose-500 to-transparent' : 'bg-gradient-to-r from-amber-500 to-transparent'}`} />
 
@@ -353,7 +353,7 @@ const InsightAlert = ({ alert }: { alert: AlertItem }) => {
             isHigh 
                 ? 'bg-rose-950/90 border-rose-500/60 text-rose-100 ring-1 ring-inset ring-rose-500/20' 
                 : 'bg-amber-950/90 border-amber-500/60 text-amber-100 ring-1 ring-inset ring-amber-500/20'
-        } animate-in slide-in-from-top-2 duration-500 transform-gpu translate-z-0`}>
+        } duration-500 transform-gpu translate-z-0`}>
             
             <div className={`absolute top-0 left-0 w-full h-full opacity-20 pointer-events-none ${isHigh ? 'bg-gradient-to-r from-rose-500 to-transparent' : 'bg-gradient-to-r from-amber-500 to-transparent'}`} />
 
@@ -421,7 +421,7 @@ const InsightTip = ({ tip, index }: { tip: TacticalTip | string; index: number }
 
     return (
         <div 
-            className={`text-xs sm:text-sm px-3.5 py-2 rounded-xl border flex items-start sm:items-center gap-2.5 transition-all animate-in zoom-in-95 duration-300 fill-mode-backwards shrink-0 max-w-full break-words ${badgeStyle}`} 
+            className={`text-xs sm:text-sm px-3.5 py-2 rounded-xl border flex items-start sm:items-center gap-2.5 transition-all duration-300 shrink-0 max-w-full break-words ${badgeStyle}`} 
             style={{ animationDelay: `${index * 120}ms` }}
         >
             <Icon className={`w-4 h-4 shrink-0 mt-0.5 sm:mt-0 ${iconColor}`} />
@@ -431,7 +431,7 @@ const InsightTip = ({ tip, index }: { tip: TacticalTip | string; index: number }
 };
 
 const InsightError = ({ ui, onRetry }: { ui: LocalUIText; onRetry?: () => void }) => (
-    <div className="flex flex-col items-center justify-center w-full h-full p-5 sm:p-6 text-center animate-in fade-in duration-500">
+    <div className="flex flex-col items-center justify-center w-full h-full p-5 sm:p-6 text-center duration-500">
         <div className="p-3 bg-slate-900/80 rounded-full mb-3 border border-white/10 shadow-inner">
             <WifiOff className="w-6 h-6 text-slate-400" />
         </div>
@@ -546,7 +546,7 @@ export default function AIInsights({ analysis, lang, isLoading = false, hasError
             
             {/* CONTINGUT SCROLLABLE */}
             <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-5 md:p-6 pt-3.5 sm:pt-4 relative z-10 flex flex-col justify-between gap-5">
-                <div className="animate-in fade-in duration-700 space-y-4">
+                <div className="duration-700 space-y-4">
                     
                     {/* 1. Bàners d'Avís i Alerta multilingües */}
                     {hasNewHazard && (

@@ -137,7 +137,7 @@ export default function RadarNowcastBanner({ lat, lon, lang, kind = 'rain', mode
         : (isStart ? startTemplate : ui.end).replace('{min}', String(transition.inMinutes));
 
     return (
-        <div className="relative flex items-center gap-3.5 p-3.5 sm:p-4 rounded-xl border overflow-hidden shadow-lg animate-in slide-in-from-top-2 duration-500 transform-gpu translate-z-0 bg-sky-950/90 border-sky-500/60 text-sky-100 ring-1 ring-inset ring-sky-500/20">
+        <div className="relative flex items-center gap-3.5 p-3.5 sm:p-4 rounded-xl border overflow-hidden shadow-lg duration-500 transform-gpu translate-z-0 bg-sky-950/90 border-sky-500/60 text-sky-100 ring-1 ring-inset ring-sky-500/20">
             <div className="absolute top-0 left-0 w-full h-full opacity-20 pointer-events-none bg-gradient-to-r from-sky-500 to-transparent" />
             <Timer className="w-6 h-6 shrink-0 text-sky-400 drop-shadow-[0_0_12px_rgba(56,189,248,0.8)] relative z-10" />
             <p className="flex-1 min-w-0 text-sm sm:text-base font-bold tracking-wide leading-snug relative z-10">{text}</p>

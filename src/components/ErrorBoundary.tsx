@@ -144,7 +144,7 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
     const action = chunk || isApp ? text.reload : text.retry;
 
     const card = (
-        <div role="alert" className={`w-full h-full min-h-[200px] p-8 rounded-3xl bg-[#0B0C15]/80 border border-white/5 flex flex-col items-center justify-center gap-5 text-center animate-in fade-in zoom-in-95 duration-500 shadow-2xl relative overflow-hidden${isApp ? ' max-w-sm h-auto' : ''}`}>
+        <div role="alert" className={`w-full h-full min-h-[200px] p-8 rounded-3xl bg-[#0B0C15]/80 border border-white/5 flex flex-col items-center justify-center gap-5 text-center duration-500 shadow-2xl relative overflow-hidden${isApp ? ' max-w-sm h-auto' : ''}`}>
 
            {/* Fons decoratiu subtil */}
            <div className="absolute top-0 right-0 w-[120px] h-[120px] bg-rose-500/10 rounded-full blur-[60px] -mr-8 -mt-8 pointer-events-none"></div>

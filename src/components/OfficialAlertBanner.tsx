@@ -121,7 +121,7 @@ const OfficialAlertBanner = ({ lat, lon, lang, timeZone, nowMs }: OfficialAlertB
     const whenStr = describeWhen(top, lang, ui, timeZone);
 
     return (
-        <div className={`relative flex flex-col gap-2.5 p-3.5 sm:p-4 rounded-xl border overflow-hidden shadow-lg animate-in slide-in-from-top-2 duration-500 transform-gpu translate-z-0 ${
+        <div className={`relative flex flex-col gap-2.5 p-3.5 sm:p-4 rounded-xl border overflow-hidden shadow-lg duration-500 transform-gpu translate-z-0 ${
             isSevere
                 ? 'bg-rose-950/90 border-rose-500/60 text-rose-100 ring-1 ring-inset ring-rose-500/20'
                 : 'bg-amber-950/90 border-amber-500/60 text-amber-100 ring-1 ring-inset ring-amber-500/20'

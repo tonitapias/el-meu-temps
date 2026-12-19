@@ -375,7 +375,7 @@ export default function Header({ lang: propLang, t: propT }: HeaderProps = {}) {
           {/* DESPLEGABLE DE RESULTATS I FAVORITS */}
           {/* Fons opac i sense header-glass: el seu `background` anul·lava el color i, sense blur, el tauler es llegia a través. */}
           {isFocused && (showFavorites || showRecents || (showSuggestionsList && suggestions.length > 0)) && (
-            <div className="absolute top-full left-0 w-full mt-2 bg-[#020617] border border-sky-500/20 rounded-2xl shadow-[0_15px_40px_rgba(0,0,0,0.8)] overflow-hidden animate-in fade-in slide-in-from-top-2 duration-300 z-10">
+            <div className="absolute top-full left-0 w-full mt-2 bg-[#020617] border border-sky-500/20 rounded-2xl shadow-[0_15px_40px_rgba(0,0,0,0.8)] overflow-hidden duration-300 z-10">
                 {showFavorites && (
                     <div className="py-2">
                         <div className="px-4 py-2 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] flex items-center gap-2 border-b border-white/5 bg-black/40">
@@ -390,7 +390,7 @@ export default function Header({ lang: propLang, t: propT }: HeaderProps = {}) {
                             >
                                 <span className={`text-sm font-bold transition-colors ${selectedIndex === idx ? 'text-sky-200' : 'text-slate-300 group-hover:text-white'}`}>{fav.name}</span>
                                 <div className="flex items-center gap-3">
-                                    {selectedIndex === idx && <CornerDownLeft className="w-4 h-4 text-sky-400 animate-in fade-in slide-in-from-right-2" />}
+                                    {selectedIndex === idx && <CornerDownLeft className="w-4 h-4 text-sky-400" />}
                                     <Star className="w-4 h-4 text-amber-400 fill-amber-400/50 drop-shadow-[0_0_8px_rgba(251,191,36,0.6)]" />
                                 </div>
                             </button>
@@ -416,7 +416,7 @@ export default function Header({ lang: propLang, t: propT }: HeaderProps = {}) {
                                         <div className={`text-sm font-bold truncate transition-colors ${selectedIndex === idx ? 'text-sky-200' : 'text-slate-300 group-hover:text-white'}`}>{recent.name}</div>
                                         {where && <div className="text-[10px] sm:text-xs text-slate-400 font-mono mt-0.5 truncate">{where}</div>}
                                     </div>
-                                    {selectedIndex === idx && <CornerDownLeft className="w-4 h-4 text-sky-400 animate-in fade-in slide-in-from-right-2" />}
+                                    {selectedIndex === idx && <CornerDownLeft className="w-4 h-4 text-sky-400" />}
                                 </button>
                             );
                         })}
@@ -441,7 +441,7 @@ export default function Header({ lang: propLang, t: propT }: HeaderProps = {}) {
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-3">
-                                    {selectedIndex === idx && <CornerDownLeft className="w-4 h-4 text-sky-400 animate-in fade-in slide-in-from-right-2 hidden sm:block" />}
+                                    {selectedIndex === idx && <CornerDownLeft className="w-4 h-4 text-sky-400 hidden sm:block" />}
                                 </div>
                             </button>
                         ))}
