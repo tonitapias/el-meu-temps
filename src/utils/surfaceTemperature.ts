@@ -82,7 +82,9 @@ export const surfaceTempTiersFor = (models: SurfaceTempModels, view: ViewBounds)
 // latest.json de cada model: la passada més nova i les hores que té.
 export const SpatialLatestSchema = z.object({
   reference_time: z.string(),
-  valid_times: z.array(z.string()).check(z.minLength(1))
+  valid_times: z.array(z.string()).check(z.minLength(1)),
+  // Variables de la passada (el mapa de vent hi mira si un model té ratxes).
+  variables: z.optional(z.array(z.string()))
 });
 export type SpatialLatest = z.infer<typeof SpatialLatestSchema>;
 

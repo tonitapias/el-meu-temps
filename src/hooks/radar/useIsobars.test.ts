@@ -23,7 +23,7 @@ vi.mock('./openMeteoLayerLib', () => {
   ];
   return {
     domainOptions: [{ value: 'ecmwf_ifs025', grid }],
-    defaultOmProtocolSettings: {},
+    appOmProtocolSettings: {},
     getProtocolInstance: () => ({ omFileReader: { readVariable } }),
     getRanges
   };

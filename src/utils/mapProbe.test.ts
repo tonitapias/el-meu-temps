@@ -1,0 +1,102 @@
+// src/utils/mapProbe.test.ts
+import { describe, it, expect } from 'vitest';
+import { probeMainText, probeSubText, sampleShownWind, sampleTemperature, windFromDeg, type MapProbeValue } from './mapProbe';
+import { getCardinalLabel } from './astronomyMath';
+import type { SpeedGrid, WindGrid } from './windField';
+
+// Graella de 2×2 cel·les d'1° amb el mateix valor a totes (la interpolació el torna igual a dins).
+const geometry = { nx: 2, ny: 2, lon0: 2, lat0: 41, dx: 1, dy: 1 };
+const windGrid = (u: number, v: number): WindGrid => ({ ...geometry, u: Float32Array.of(u, u, u, u), v: Float32Array.of(v, v, v, v) });
+const speedGrid = (s: number): SpeedGrid => ({ ...geometry, speed: Float32Array.of(s, s, s, s) });
+const shown = (wind: WindGrid, colors: WindGrid | SpeedGrid = wind) => ({
+  wind: { grid: wind, label: 'AROME HD', validSec: 1000 },
+  colors: { grid: colors, label: colors === wind ? 'AROME HD' : 'ARPEGE', validSec: 3600 }
+});
+
+describe('windFromDeg', () => {
+  it('diu d\'on ve el vent, com els meteoròlegs (0 = del nord, 90 = de l\'est)', () => {
+    expect(windFromDeg(0, -5)).toBeCloseTo(0); // bufa cap al sud: ve del nord
+    expect(windFromDeg(-5, 0)).toBeCloseTo(90); // bufa cap a l'oest: ve de l'est
+    expect(windFromDeg(0, 5)).toBeCloseTo(180);
+    expect(windFromDeg(5, 0)).toBeCloseTo(270);
+    expect(windFromDeg(3, -3)).toBeCloseTo(315); // mestral: del nord-oest cap al sud-est
+  });
+});
+
+describe('sampleShownWind', () => {
+  it('vent mitjà: km/h, d\'on ve i el model i l\'hora dels colors', () => {
+    const v = sampleShownWind(shown(windGrid(3, -4)), 41.5, 2.5);
+    expect(v).toMatchObject({ kind: 'wind', gust: false, label: 'AROME HD', validSec: 3600 });
+    if (v?.kind !== 'wind') throw new Error('vent');
+    expect(v.kmh).toBeCloseTo(18); // 5 m/s
+    expect(v.fromDeg).toBeCloseTo(windFromDeg(3, -4));
+  });
+
+  it('amb els colors de ratxes, la ratxa (i la direcció del vent mitjà)', () => {
+    const v = sampleShownWind(shown(windGrid(0, -5), speedGrid(20)), 41.5, 2.5);
+    if (v?.kind !== 'wind') throw new Error('vent');
+    expect(v).toMatchObject({ gust: true, label: 'ARPEGE' });
+    expect(v.kmh).toBeCloseTo(72);
+    expect(v.fromDeg).toBeCloseTo(0);
+  });
+
+  it('fora de la graella o sense dada: res', () => {
+    expect(sampleShownWind(shown(windGrid(3, -4)), 45, 2.5)).toBeNull();
+    expect(sampleShownWind(shown(windGrid(NaN, NaN)), 41.5, 2.5)).toBeNull();
+    expect(sampleShownWind(shown(windGrid(1, 1), speedGrid(NaN)), 41.5, 2.5)).toBeNull();
+    expect(sampleShownWind(null, 41.5, 2.5)).toBeNull();
+  });
+
+  it('una ratxa on no hi ha vent mitjà: la ratxa, sense direcció', () => {
+    const v = sampleShownWind(shown(windGrid(NaN, NaN), speedGrid(10)), 41.5, 2.5);
+    expect(v).toMatchObject({ kind: 'wind', gust: true, fromDeg: null });
+  });
+});
+
+describe('sampleTemperature', () => {
+  const hd = { omUrl: 'om://hd', label: 'AROME HD', validSec: 7200 };
+  const global = { omUrl: 'om://global', label: 'ECMWF IFS', validSec: 7200 };
+
+  it('de l\'HD si hi té dada', async () => {
+    const v = await sampleTemperature([hd, global], async (url) => ({ value: url === 'om://hd' ? 7.6 : 9 }));
+    expect(v).toEqual({ kind: 'temperature', celsius: 7.6, label: 'AROME HD', validSec: 7200 });
+  });
+
+  it('fora del domini de l\'HD (NaN) o amb l\'HD encara sense dades (error), del global', async () => {
+    const nan = await sampleTemperature([hd, global], async (url) => ({ value: url === 'om://hd' ? NaN : 9 }));
+    expect(nan).toMatchObject({ celsius: 9, label: 'ECMWF IFS' });
+    const thrown = await sampleTemperature([hd, global], async (url) => {
+      if (url === 'om://hd') throw new Error('State not found for key');
+      return { value: 9 };
+    });
+    expect(thrown).toMatchObject({ celsius: 9, label: 'ECMWF IFS' });
+  });
+
+  it('llegides i sense dada en aquest punt: null (l\'etiqueta diu que no n\'hi ha)', async () => {
+    expect(await sampleTemperature([hd, global], async () => ({ value: NaN }))).toBeNull();
+  });
+
+  it('cap capa que es pugui llegir ara (carregant): undefined (l\'etiqueta es queda com estava)', async () => {
+    expect(await sampleTemperature([], async () => ({ value: 1 }))).toBeUndefined();
+    expect(await sampleTemperature([hd, global], async () => { throw new Error('State not found for key'); })).toBeUndefined();
+  });
+});
+
+describe('textos de l\'etiqueta', () => {
+  const temp: MapProbeValue = { kind: 'temperature', celsius: 7.6, label: 'AROME HD', validSec: 0 };
+  const wind: MapProbeValue = { kind: 'wind', kmh: 23.4, fromDeg: 315, gust: false, label: 'AROME', validSec: 0 };
+
+  it('la temperatura en graus enters, amb la unitat de l\'app', () => {
+    expect(probeMainText(temp, 'C')).toBe('8°');
+    expect(probeMainText(temp, 'F')).toBe('46°');
+    expect(probeMainText({ ...temp, celsius: -0.4 }, 'C')).toBe('0°');
+  });
+
+  it('el vent en km/h, amb d\'on ve i, si és la ratxa, la paraula', () => {
+    expect(probeMainText(wind, 'C')).toBe('23 km/h');
+    expect(probeSubText(temp, '20:00', 'ca', 'Ratxa')).toBe('AROME HD · 20:00');
+    expect(probeSubText(wind, '20:00', 'ca', 'Ratxa')).toBe(`${getCardinalLabel(315, 'ca')} · AROME · 20:00`);
+    expect(probeSubText({ ...wind, gust: true }, '20:00', 'en', 'Gust')).toBe(`Gust · ${getCardinalLabel(315, 'en')} · AROME · 20:00`);
+    expect(probeSubText({ ...wind, fromDeg: null }, '20:00', 'ca', 'Ratxa')).toBe('AROME · 20:00');
+  });
+});

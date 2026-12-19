@@ -42,3 +42,28 @@ describe('RadarLegend — isobares i isohipses', () => {
     expect(legend).toHaveTextContent('L low');
   });
 });
+
+// Mapa de vent: la llegenda diu què pinten els colors (el vent o les ratxes) i de quin model són.
+describe('RadarLegend — mapa de vent', () => {
+  beforeEach(() => { changeLanguage('ca'); });
+
+  const renderWind = (gusts: boolean) => {
+    render(<RadarLegend showPrecip={false} showLightning={false} showWind windModel={gusts ? 'GFS' : 'AROME'} windTime="15:00" windState="ready" windGusts={gusts} />);
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+  };
+
+  it('vent: «Vent a 10 m» i el model', () => {
+    renderWind(false);
+    const legend = screen.getByTestId('wind-legend');
+    expect(legend).toHaveTextContent('Vent a 10 m');
+    expect(legend).toHaveTextContent('AROME · 15:00');
+  });
+
+  it('ratxes: «Ratxes a 10 m» i el model de les ratxes', () => {
+    renderWind(true);
+    const legend = screen.getByTestId('wind-legend');
+    expect(legend).toHaveTextContent('Ratxes a 10 m');
+    expect(legend).toHaveTextContent('GFS · 15:00');
+    expect(legend).not.toHaveTextContent('Vent a 10 m');
+  });
+});
