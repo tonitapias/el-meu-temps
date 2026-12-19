@@ -25,6 +25,7 @@ export const ca = {
   windLayersOverTitle: "A sobre del vent",
   probeGust: "Ratxa",
   probeNoData: "Sense dades",
+  probeLoading: "Carregant…",
   probeRemove: "Treu el valor",
   probeHint: "Toca el mapa per veure el valor d'un punt",
   layersOverlaysTitle: "A sobre del mapa",

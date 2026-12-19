@@ -26,24 +26,25 @@ export interface TempLayerRef { omUrl: string; label: string; validSec: number }
 
 /**
  * Temperatura en un punt: de la primera capa (de dalt a baix: l'HD, el global) que hi té dada. `read` és el
- * getValueFromLatLong de la biblioteca, que llegeix les dades ja carregades per pintar-la (i falla si encara no n'hi ha).
- * Si no se n'ha pogut llegir cap, undefined (no se sap); si s'han llegit i cap no hi té dada, null.
+ * getValueFromLatLong de la biblioteca, que llegeix les dades ja carregades per pintar-la: falla si encara no n'hi ha i
+ * dona NaN tant fora del model com mentre torna a llegir el fitxer per a una zona nova (la vista ha sortit de la
+ * llegida: Mapbox continua pintant les rajoles d'abans, però la biblioteca ja no en té les dades). Com que el global
+ * cobreix tot el món, sense cap valor és que encara no se sap (undefined): l'etiqueta diu «Carregant…» i es torna a
+ * llegir quan la capa acaba de carregar.
  */
 export async function sampleTemperature(
   layers: TempLayerRef[],
   read: (omUrl: string) => Promise<{ value: number }>
 ): Promise<MapProbeSample> {
-  let readAny = false;
   for (const layer of layers) {
     try {
       const { value } = await read(layer.omUrl);
-      readAny = true;
       if (Number.isFinite(value)) return { kind: 'temperature', celsius: value, label: layer.label, validSec: layer.validSec };
     } catch {
       // Encara sense dades d'aquesta capa (acaba d'arribar): la de sota.
     }
   }
-  return readAny ? null : undefined;
+  return undefined;
 }
 
 interface ShownGrid<G> { grid: G; label: string; validSec: number }

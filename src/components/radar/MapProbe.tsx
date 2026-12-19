@@ -18,7 +18,7 @@ interface MapProbeProps {
   /** Mapa nou (pèrdua de context WebGL): el marcador s'hi torna a posar. */
   webglKey: number;
   point: { lng: number; lat: number };
-  /** undefined: llegint; null: sense dada en aquest punt. */
+  /** undefined: encara no es pot llegir (la capa carrega); null: sense dada en aquest punt. */
   value: MapProbeValue | null | undefined;
   formatTime: (sec: number) => string;
   onRemove: () => void;
@@ -65,7 +65,9 @@ export function MapProbe({ mapRef, webglKey, point, value, formatTime, onRemove 
   const main = value ? probeMainText(value, unit) : null;
   const sub = value ? probeSubText(value, formatTime(value.validSec), lang, t('probeGust', 'Ratxa')) : null;
   const swatch = value ? rgb(value.kind === 'temperature' ? surfaceTempRgb(value.celsius) : windRgb(value.kmh)) : null;
-  const text = value === null ? t('probeNoData', 'Sense dades') : main && sub ? `${main} · ${sub}` : '';
+  const text = value === null ? t('probeNoData', 'Sense dades')
+    : value === undefined ? t('probeLoading', 'Carregant…')
+      : `${main} · ${sub}`;
 
   return (
     <>
@@ -75,10 +77,11 @@ export function MapProbe({ mapRef, webglKey, point, value, formatTime, onRemove 
             aria-hidden="true"
             className="absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none rounded-full bg-white border-[3px] border-slate-950 shadow-[0_1px_6px_rgba(0,0,0,0.7)]"
           />
-          {value !== undefined && (
-            <button
+          {/* L'etiqueta surt de seguida, també mentre es llegeix: es veu que el toc ha anat bé. */}
+          <button
               type="button"
               data-testid="map-probe"
+              aria-busy={value === undefined}
               aria-label={`${text}. ${t('probeRemove', 'Treu el valor')}`}
               title={t('probeRemove', 'Treu el valor')}
               className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2 whitespace-nowrap pl-1.5 pr-2.5 py-1.5 rounded-xl bg-slate-950/90 border border-white/20 shadow-[0_4px_16px_rgba(0,0,0,0.6)] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/90"
@@ -97,10 +100,9 @@ export function MapProbe({ mapRef, webglKey, point, value, formatTime, onRemove 
                   </span>
                 </>
               ) : (
-                <span className="text-xs font-semibold text-slate-300">{t('probeNoData', 'Sense dades')}</span>
+                <span className="text-xs font-semibold text-slate-300">{text}</span>
               )}
-            </button>
-          )}
+          </button>
         </div>,
         element
       )}

@@ -72,13 +72,11 @@ describe('sampleTemperature', () => {
     expect(thrown).toMatchObject({ celsius: 9, label: 'ECMWF IFS' });
   });
 
-  it('llegides i sense dada en aquest punt: null (l\'etiqueta diu que no n\'hi ha)', async () => {
-    expect(await sampleTemperature([hd, global], async () => ({ value: NaN }))).toBeNull();
-  });
-
-  it('cap capa que es pugui llegir ara (carregant): undefined (l\'etiqueta es queda com estava)', async () => {
+  it('cap valor (encara sense dades, o tornant a llegir el fitxer per a una zona nova): undefined, «Carregant…»', async () => {
     expect(await sampleTemperature([], async () => ({ value: 1 }))).toBeUndefined();
     expect(await sampleTemperature([hd, global], async () => { throw new Error('State not found for key'); })).toBeUndefined();
+    // El global cobreix tot el món: un NaN a totes les capes és que la biblioteca encara no té les dades.
+    expect(await sampleTemperature([hd, global], async () => ({ value: NaN }))).toBeUndefined();
   });
 });
 

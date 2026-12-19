@@ -26,6 +26,7 @@ export const es = {
   windLayersOverTitle: "Sobre el viento",
   probeGust: "Racha",
   probeNoData: "Sin datos",
+  probeLoading: "Cargando…",
   probeRemove: "Quitar el valor",
   probeHint: "Toca el mapa para ver el valor de un punto",
   layersOverlaysTitle: "Sobre el mapa",

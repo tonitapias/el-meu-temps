@@ -467,6 +467,11 @@ describe('RadarMap', () => {
     windProbe.sampleAt.mockImplementation(async () => null);
     await tap(10, 50);
     expect(screen.getByTestId('map-probe').textContent).toBe(CA.probeNoData);
+    // Encara no es pot llegir (la capa carrega): l'etiqueta surt igual, amb «Carregant…».
+    windProbe.sampleAt.mockImplementation(async () => undefined);
+    await tap(11, 50);
+    expect(screen.getByTestId('map-probe').textContent).toBe(CA.probeLoading);
+    expect(screen.getByTestId('map-probe')).toHaveAttribute('aria-busy', 'true');
 
     // Tocar l'etiqueta la treu (i no en deixa cap de nova).
     await act(async () => { fireEvent.click(screen.getByTestId('map-probe')); await sleep(10); });

@@ -27,6 +27,7 @@ export const en = {
   windLayersOverTitle: "On top of the wind",
   probeGust: "Gust",
   probeNoData: "No data",
+  probeLoading: "Loading…",
   probeRemove: "Remove value",
   probeHint: "Tap the map to see the value at a point",
   layersOverlaysTitle: "On top of the map",

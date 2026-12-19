@@ -27,6 +27,7 @@ export const fr = {
   windLayersOverTitle: "Par-dessus le vent",
   probeGust: "Rafale",
   probeNoData: "Pas de données",
+  probeLoading: "Chargement…",
   probeRemove: "Retirer la valeur",
   probeHint: "Touchez la carte pour voir la valeur d'un point",
   layersOverlaysTitle: "Par-dessus la carte",
