@@ -172,11 +172,18 @@ async function mountRadar() {
   await act(async () => { map.emit('load'); await sleep(30); });
   return map;
 }
-const press = async (role: 'radio' | 'button', name: string | RegExp) => { await act(async () => { fireEvent.click(screen.getByRole(role, { name })); await sleep(20); }); };
-// Núvols del menú de capes: "HD" tria l'últim satèl·lit HD o, si no n'hi ha, el de
+// El menú de capes té dues pestanyes (Temps · Mapa): si el control no és a la pestanya oberta, s'obre l'altra.
+const press = async (role: 'radio' | 'button' | 'tab', name: string | RegExp) => {
+  if (role !== 'tab' && !screen.queryByRole(role, { name })) {
+    const other = screen.queryAllByRole('tab').find((tab) => tab.getAttribute('aria-selected') !== 'true');
+    if (other) await act(async () => { fireEvent.click(other); await sleep(10); });
+  }
+  await act(async () => { fireEvent.click(screen.getByRole(role, { name })); await sleep(20); });
+};
+// Imatge de fons del menú de capes: "Núvols HD" tria l'últim satèl·lit HD o, si no n'hi ha, el de
 // la ubicació (Meteosat a Barcelona); després, el xip del satèl·lit demanat.
 const hd = async (sat: 'Meteosat' | 'GOES' | 'Himawari') => {
-  if (!screen.queryByRole('radiogroup', { name: 'Satèl·lit HD' })) await press('radio', 'HD');
+  if (!screen.queryByRole('radiogroup', { name: 'Satèl·lit HD' })) await press('radio', 'Núvols HD');
   const name = new RegExp(`^${sat}`);
   if (screen.getByRole('radio', { name }).getAttribute('aria-checked') !== 'true') await press('radio', name);
 };
@@ -918,9 +925,9 @@ describe('RadarMap — Aire fred en alçada (Airmass)', () => {
     const map = await mountRadar();
     await press('radio', "Masses d'aire");
     expect(airmassTargets(map)).toHaveLength(1);
-    await press('radio', 'Global');
+    await press('radio', 'Núvols');
     expect(ids(map, 'hd-airmass-layer-')).toEqual([]);
-    expect(screen.getByRole('radio', { name: 'Global' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Núvols' }).getAttribute('aria-checked')).toBe('true');
     expect(JSON.parse(window.localStorage.getItem('meteoai_radar_layers')!)).toMatchObject({ clouds: 'global' });
   });
 
@@ -939,7 +946,7 @@ describe('RadarMap — Aire fred en alçada (Airmass)', () => {
     expect(at(airmass)).toBeLessThan(at('layer-outlines'));
     expect(at('layer-outlines')).toBeLessThan(at(radar));
 
-    await press('radio', 'Global');
+    await press('radio', 'Núvols');
     expect(layer(map, 'layer-outlines')?.layout.visibility).toBe('none');
     expect(map.errors).toEqual([]);
   });
