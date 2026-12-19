@@ -46,6 +46,9 @@ import { isobarThemeFor } from '../utils/isobars';
 import { windViewOverlays } from '../utils/windField';
 import type { MapProbeKind, MapProbeValue } from '../utils/mapProbe';
 import { MapProbe } from './radar/MapProbe';
+import { MapLoadingNotice } from './radar/MapLoadingNotice';
+import { useDelayedFlag } from '../hooks/useDelayedFlag';
+import { forecastDayLabel } from '../utils/forecastDayLabel';
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
 
@@ -98,6 +101,8 @@ const WIND_STEP_MS = 900;
 // tornades seguides al dipòsit), però en van unes quantes alhora: amb 4, gairebé una hora nova cada segon. Aturar-la
 // deixa com a molt 4 hores llegides de més (uns 900 KB a la vista inicial).
 const WIND_PREFETCH = 4;
+// Quant ha de durar una càrrega del vent o de la temperatura perquè surti l'avís «Carregant…».
+const MAP_LOADING_DELAY_MS = 600;
 
 export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMenu, setShowLayerMenu }: RadarMapProps) {
   // L'idioma de l'app (usePreferences().lang, vegeu src/i18n.ts).
@@ -319,6 +324,12 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     prefetchSecs: windPlaying ? windSteps.slice(windIndex + 1, windIndex + 1 + WIND_PREFETCH) : NO_PREFETCH
   });
   const windPlayingNow = windPlaying && wind.state !== 'error';
+  // Avís de càrrega del vent i de la temperatura (a dalt del mapa i a la llegenda): llegir una zona o una hora nova
+  // triga uns segons. Només si dura: les hores llegides per avançat en reproduir no el fan parpellejar. Amb el vent
+  // també en reproduir, que s'atura fins que l'hora següent es veu (l'avís diu per què no avança); amb la temperatura,
+  // no mentre el radar es reprodueix: el radar no l'espera i l'avís s'encenia i s'apagava a cada volta.
+  const windLoading = useDelayedFlag(isWind && wind.state === 'loading', MAP_LOADING_DELAY_MS);
+  const surfaceTempLoading = useDelayedFlag(showSurfaceTemp && !isPlaying && surfaceTemp.state === 'loading', MAP_LOADING_DELAY_MS);
 
   // --- El valor d'un punt: un toc al mapa amb la capa de temperatura, o al mapa de vent ---
   const probeKind: MapProbeKind | null = isWind ? 'wind' : showSurfaceTemp ? 'temperature' : null;
@@ -555,6 +566,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
           surfaceTempModel={surfaceTemp.label}
           surfaceTempTime={surfaceTemp.validSec !== null ? formatTime(surfaceTemp.validSec) : null}
           surfaceTempState={surfaceTemp.state}
+          surfaceTempLoading={surfaceTempLoading}
           showIsobars={mapOverlays.isobars}
           isobarStep={isobars.step}
           isobarUpper={isobars.level === 'upper'}
@@ -564,6 +576,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
           windModel={wind.label}
           windTime={wind.validSec !== null ? formatTime(wind.validSec) : null}
           windState={wind.state}
+          windLoading={windLoading}
           windGusts={windColors === 'gusts'}
         />
         <button
@@ -581,6 +594,14 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
         <div className="w-1.5 h-1.5 bg-cyan-400 rounded-full shadow-[0_0_12px_rgba(6,182,212,1)]"></div>
         <div className="absolute w-6 h-6 border border-cyan-500/30 rounded-full"></div>
       </div>
+
+      <MapLoadingNotice
+        layer={windLoading ? (windColors === 'gusts' ? 'gusts' : 'wind') : surfaceTempLoading ? 'temperature' : null}
+        detail={windLoading
+          // El vent: l'hora que es llegeix (el model surt quan ja hi és); la temperatura: el model i l'hora que vindran.
+          ? (windAtSec !== undefined ? `${forecastDayLabel(windAtSec, windOpenedAtSec, lang, t('today'), t('tomorrow'))} · ${formatTime(windAtSec)}` : null)
+          : surfaceTemp.label && surfaceTemp.validSec !== null ? `${surfaceTemp.label} · ${formatTime(surfaceTemp.validSec)}` : null}
+      />
 
       {probeKind && probe && (
         <MapProbe

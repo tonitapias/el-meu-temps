@@ -66,4 +66,35 @@ describe('RadarLegend — mapa de vent', () => {
     expect(legend).toHaveTextContent('GFS · 15:00');
     expect(legend).not.toHaveTextContent('Vent a 10 m');
   });
+
+  it('mentre llegeix una zona o una hora nova diu «carregant…», no el model i l\'hora d\'abans', () => {
+    render(<RadarLegend showPrecip={false} showLightning={false} showWind windModel="AROME" windTime="15:00" windState="loading" windLoading />);
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+    const legend = screen.getByTestId('wind-legend');
+    expect(legend).toHaveTextContent('Vent a 10 m· carregant…');
+    expect(legend).not.toHaveTextContent('AROME');
+  });
+});
+
+// Temperatura a 2 m: el model i l'hora, o «carregant…» mentre la capa llegeix una zona nova (abans hi deia el model i
+// l'hora que vindrien, amb el mapa encara buit).
+describe('RadarLegend — temperatura', () => {
+  beforeEach(() => { changeLanguage('ca'); });
+
+  const renderTemp = (loading: boolean) => {
+    render(<RadarLegend showPrecip={false} showLightning={false} showSurfaceTemp surfaceTempModel="AROME HD" surfaceTempTime="21:00" surfaceTempState={loading ? 'loading' : 'ready'} surfaceTempLoading={loading} />);
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+  };
+
+  it('a punt: el model i l\'hora', () => {
+    renderTemp(false);
+    expect(screen.getByTestId('surface-temp-legend')).toHaveTextContent('Temperatura a 2 m· AROME HD · 21:00');
+  });
+
+  it('carregant: «carregant…»', () => {
+    renderTemp(true);
+    const legend = screen.getByTestId('surface-temp-legend');
+    expect(legend).toHaveTextContent('Temperatura a 2 m· carregant…');
+    expect(legend).not.toHaveTextContent('AROME HD');
+  });
 });

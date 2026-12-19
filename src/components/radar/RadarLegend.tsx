@@ -90,6 +90,9 @@ interface RadarLegendProps {
   surfaceTempModel?: string | null;
   surfaceTempTime?: string | null;
   surfaceTempState?: 'off' | 'loading' | 'ready' | 'error';
+  /** Llegint una zona o una hora nova (ja amb el retard): «carregant…» en lloc del model i l'hora, que encara no es
+   *  veuen al mapa (el de la temperatura és el que vindrà; el del vent, el de la capa d'abans). */
+  surfaceTempLoading?: boolean;
   /** Isobares actives: interval al zoom actual, hora del model que es veu (null mentre carrega) i estat. */
   showIsobars?: boolean;
   isobarStep?: number;
@@ -102,6 +105,7 @@ interface RadarLegendProps {
   windModel?: string | null;
   windTime?: string | null;
   windState?: 'off' | 'loading' | 'ready' | 'error';
+  windLoading?: boolean;
   /** Els colors són les ratxes, no el vent mitjà. */
   windGusts?: boolean;
 }
@@ -120,9 +124,9 @@ function IsobarSample() {
 
 export function RadarLegend({
   showPrecip, showLightning, palette = 'nexrad', showAirmass = false, airmassTime = null,
-  showSurfaceTemp = false, surfaceTempModel = null, surfaceTempTime = null, surfaceTempState = 'off',
+  showSurfaceTemp = false, surfaceTempModel = null, surfaceTempTime = null, surfaceTempState = 'off', surfaceTempLoading = false,
   showIsobars = false, isobarStep = 4, isobarTime = null, isobarState = 'off', isobarUpper = false,
-  showWind = false, windModel = null, windTime = null, windState = 'off', windGusts = false
+  showWind = false, windModel = null, windTime = null, windState = 'off', windLoading = false, windGusts = false
 }: RadarLegendProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -220,7 +224,7 @@ export function RadarLegend({
             {t('legendSurfaceTemp', 'Temperatura a 2 m')}
             {surfaceTempState === 'error'
               ? <span className="text-slate-400">· {t('legendSurfaceTempError', 'no disponible')}</span>
-              : surfaceTempModel && surfaceTempTime
+              : surfaceTempModel && surfaceTempTime && !surfaceTempLoading
                 ? <span className="text-slate-400">· {surfaceTempModel} · {surfaceTempTime}</span>
                 : <span className="text-slate-400">· {t('legendSurfaceTempLoading', 'carregant…')}</span>}
           </span>
@@ -270,7 +274,7 @@ export function RadarLegend({
             {windGusts ? t('legendGusts', 'Ratxes a 10 m') : t('legendWind', 'Vent a 10 m')}
             {windState === 'error'
               ? <span className="text-slate-400">· {t('legendSurfaceTempError', 'no disponible')}</span>
-              : windModel && windTime
+              : windModel && windTime && !windLoading
                 ? <span className="text-slate-400">· {windModel} · {windTime}</span>
                 : <span className="text-slate-400">· {t('legendSurfaceTempLoading', 'carregant…')}</span>}
           </span>

@@ -7,7 +7,7 @@
 import { History, Pause, Play } from 'lucide-react';
 import { useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { useTranslation } from '../../i18n';
-import { getSafeLocale } from '../../utils/formatters';
+import { forecastDayLabel } from '../../utils/forecastDayLabel';
 
 interface WindTimelineProps {
   /** Hores de la barra (segons Unix, en ordre). */
@@ -37,12 +37,7 @@ export function WindTimeline({ steps, index, onSeek, playing, onTogglePlay, load
   const progress = lastIndex > 0 ? (i / lastIndex) * 100 : 0;
 
   // Avui, demà o el dia de la setmana («dl. 22»), en l'idioma de l'app i a l'hora del mòbil (com l'hora del radar).
-  const dayLabel = (s: number) => {
-    const days = Math.round((dayStart(s) - dayStart(nowSec)) / 86_400_000);
-    if (days === 0) return t('today');
-    if (days === 1) return t('tomorrow');
-    return new Date(s * 1000).toLocaleDateString(getSafeLocale(lang), { weekday: 'short', day: 'numeric' });
-  };
+  const dayLabel = (s: number) => forecastDayLabel(s, nowSec, lang, t('today'), t('tomorrow'));
 
   // On comença cada dia, a la línia de baix (la barra va per passos, no per hores: els dos primers dies, d'hora en
   // hora, hi ocupen més lloc que els de 3 en 3 h).

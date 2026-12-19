@@ -114,9 +114,12 @@ vi.mock('mapbox-gl', () => {
 // es pot mesurar (null): LibreWXR.
 const frameChange = vi.hoisted(() => ({ byHost: {} as Record<string, { wet: number; changed: number } | null> }));
 // El mapa de vent té els seus tests (utils/windField.test.ts); aquí només compta que la pestanya canviï el mapa.
-const windProbe = vi.hoisted(() => ({ sampleAt: vi.fn(async (_lat: number, _lon: number) => null as unknown) }));
+const windProbe = vi.hoisted(() => ({
+  state: 'off' as 'off' | 'loading' | 'ready' | 'error',
+  sampleAt: vi.fn(async (_lat: number, _lon: number) => null as unknown)
+}));
 vi.mock('../hooks/radar/useWindField', () => ({
-  useWindField: () => ({ state: 'off', label: null, validSec: null, readyAtSec: null, sampleAt: windProbe.sampleAt }),
+  useWindField: () => ({ state: windProbe.state, label: null, validSec: null, readyAtSec: null, sampleAt: windProbe.sampleAt }),
   useWindTimeline: (_enabled: boolean, nowSec: number) => [nowSec]
 }));
 
@@ -492,6 +495,34 @@ describe('RadarMap', () => {
     await tap(2.2, 41.5);
     expect(screen.queryByTestId('map-probe')).toBeNull();
     windProbe.sampleAt.mockReset();
+  });
+
+  it('al mapa de vent, si la càrrega dura, a dalt diu «Carregant el vent…» (o les ratxes) fins que ja es veu', async () => {
+    const props = { lat: 41.4, lon: 2.17, windOpenedAtSec: 0, showLayerMenu: false, setShowLayerMenu: () => {} };
+    windProbe.state = 'loading';
+    try {
+      const { rerender } = render(<RadarMap {...props} view="wind" />);
+      const map = maps()[maps().length - 1];
+      await act(async () => { map.emit('load'); await sleep(20); });
+      // Una càrrega curta no el fa sortir.
+      expect(screen.queryByTestId('map-loading')).toBeNull();
+      await act(async () => { await sleep(700); });
+      // Amb l'hora que es llegeix a sota («Avui · 01:00»).
+      expect(screen.getByTestId('map-loading').textContent).toContain(CA.mapLoadingWind);
+      expect(screen.getByTestId('map-loading').textContent).toContain(`${CA.today} · `);
+
+      windProbe.state = 'ready';
+      rerender(<RadarMap {...props} view="wind" />);
+      expect(screen.queryByTestId('map-loading')).toBeNull();
+
+      // Amb les ratxes, ho diu de les ratxes.
+      windProbe.state = 'loading';
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: CA.windModeGusts })); await sleep(700); });
+      expect(screen.getByTestId('map-loading').textContent).toContain(CA.mapLoadingGusts);
+    } finally {
+      windProbe.state = 'off';
+      localStorage.removeItem('meteoai_wind_colors');
+    }
   });
 
   it('després de passar per la pestanya de vent, un sol clic a Play torna a reproduir', async () => {
