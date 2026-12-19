@@ -1,8 +1,20 @@
 # Registre de canvis
 
-Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.80.0...v3.81.0](https://github.com/tonitapias/meteoai/compare/v3.80.0...v3.81.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
+Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.81.0...v3.82.0](https://github.com/tonitapias/meteoai/compare/v3.81.0...v3.82.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
 
 Les seccions «Millores publicades entre la vX i la vY» recullen el que es va publicar sense canviar de versió. Les de la v3.26.0 i la v3.9.9, al final, són les notes de les primeres *releases*, tal com es van escriure.
+
+## 🌬️ Novetats de la v3.82.0: el mapa de vent, propi, i el valor de cada punt
+
+- **El vent, dibuixat per l'app.** La pestanya Vent del radar ja no és el mapa de Windy incrustat: és el mateix mapa del radar amb el vent a 10 m dels models d'Open-Meteo, colors per a la velocitat (de 0 a 120 km/h o més) i milers de partícules que es mouen amb el vent. Un sol mapa en lloc de dos, amb la llegenda en l'idioma de l'app.
+- **Sis dies endavant.** Una barra de previsió va de l'hora en punt més propera a l'última hora de l'ECMWF: hora a hora les primeres 48 hores i després cada 3 hores. S'arrossega o es reprodueix, i el botó del rellotge torna a ara.
+- **El model més fi que hi arriba.** Segons el zoom, l'AROME HD (1,5 km), l'AROME de 2,5 km, l'ARPEGE o l'ECMWF; si un model no arriba a l'hora triada, el següent. La llegenda diu quin es veu.
+- **Vent o ratxes.** El selector **Vent | Ratxes** canvia els colors per les ratxes (del GFS on no hi ha cap model regional); les partícules continuen amb el vent mitjà.
+- **Un toc al mapa, el valor d'aquell punt.** Al mapa de vent, la velocitat, d'on ve el vent, el model i l'hora («59 km/h · N · AROME · 21:00»); al radar, amb la capa Temperatura, la temperatura («7° · AROME HD · 20:00»), amb la unitat de l'app. El valor segueix l'animació, un altre toc el mou i tocar l'etiqueta el treu.
+- **Pestanyes que diuen què hi ha.** Radar i Vent porten una miniatura i una línia: «En directe» i «Previsió 6 dies». La capçalera fa la meitat d'alt al mòbil.
+- **Un menú de capes més visual.** Les pestanyes del menú són targetes amb una miniatura del que hi tens triat, i «Temps» passa a dir-se **Meteo**; la de Mapa diu l'estil. El botó de capes és una miniatura del que es veu, amb el número de capes enceses.
+- **Al vent, només les capes que s'hi veuen.** El menú hi és «Capes del vent»: isobares (a l'hora de la barra), noms i relleu 3D. El fons hi és sempre el fosc perquè els colors quadrin amb la llegenda; en tornar al radar, les capes i l'estil hi són com els vas deixar.
+- Es llegeix només la zona que es veu, uns 60–220 KB per hora segons el model. Als quatre idiomes.
 
 ## 🗂️ Novetats de la v3.81.0: el menú de capes del radar, de nou
 
