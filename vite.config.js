@@ -51,6 +51,14 @@ function thirdPartyLicenses() {
 // (tonitapias.github.io/meteoai) amb BASE_PATH=/meteoai/.
 const base = process.env.BASE_PATH || '/';
 
+// zod 4 explica en comentaris per què fa servir `@__PURE__`, i Rollup els pren per marques mal posades: avisa i treu el
+// comentari, sense cap efecte en el codi generat. S'amaga només aquest avís i només quan ve de zod. Va a l'app i al
+// worker dels models regionals, que es compilen per separat.
+const onwarn = (warning, warn) => {
+  if (warning.code === 'INVALID_ANNOTATION' && /[\\/]node_modules[\\/]zod[\\/]/.test(warning.id ?? '')) return;
+  warn(warning);
+};
+
 export default defineConfig({
   base,
   
@@ -58,6 +66,7 @@ export default defineConfig({
     sourcemap: true,
     chunkSizeWarningLimit: 2000, // Ajustat a 2MB per silenciar l'avís del motor GIS WebGL
     rollupOptions: {
+      onwarn,
       output: {
         // Separem les llibreries grans per optimitzar la càrrega i la persistència a la memòria cau: un desplegament
         // només canvia el bloc principal, i qui ja té l'app no torna a baixar React, Sentry ni la resta.
@@ -86,6 +95,10 @@ export default defineConfig({
         }
       }
     }
+  },
+
+  worker: {
+    rollupOptions: { onwarn }
   },
 
   // La capa de temperatura en superfície (@openmeteo/weather-map-layer) troba el seu worker i el lector WebAssembly
