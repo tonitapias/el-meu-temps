@@ -7,8 +7,8 @@ import { TRANSLATIONS } from './translations';
 
 describe('translate', () => {
     it("llegeix la clau de l'idioma", () => {
-        expect(translate('es', 'liveBadge')).toBe(TRANSLATIONS.es.liveBadge);
-        expect(translate('en', 'liveBadge')).toBe(TRANSLATIONS.en.liveBadge);
+        expect(translate('es', 'radarTitle')).toBe(TRANSLATIONS.es.radarTitle);
+        expect(translate('en', 'radarTitle')).toBe(TRANSLATIONS.en.radarTitle);
     });
 
     it('si la clau no hi és, el valor per defecte; si tampoc, la clau', () => {
@@ -18,7 +18,7 @@ describe('translate', () => {
     });
 
     it('el diccionari mana sobre el valor per defecte (com i18next)', () => {
-        expect(translate('en', 'liveBadge', 'EN DIRECTE')).toBe(TRANSLATIONS.en.liveBadge);
+        expect(translate('en', 'radarTitle', 'RADAR METEOROLÒGIC')).toBe(TRANSLATIONS.en.radarTitle);
     });
 
     it('interpola {{nom}} i deixa igual el que no rep', () => {
@@ -50,12 +50,12 @@ describe('useTranslation', () => {
         changeLanguage('ca');
         const Probe = () => {
             const { t, lang } = useTranslation();
-            return <span data-testid="probe">{lang}:{t('liveBadge')}</span>;
+            return <span data-testid="probe">{lang}:{t('radarTitle')}</span>;
         };
         render(<Probe />);
-        expect(screen.getByTestId('probe').textContent).toBe(`ca:${TRANSLATIONS.ca.liveBadge}`);
+        expect(screen.getByTestId('probe').textContent).toBe(`ca:${TRANSLATIONS.ca.radarTitle}`);
         act(() => { changeLanguage('fr'); });
         expect(getLanguage()).toBe('fr');
-        expect(screen.getByTestId('probe').textContent).toBe(`fr:${TRANSLATIONS.fr.liveBadge}`);
+        expect(screen.getByTestId('probe').textContent).toBe(`fr:${TRANSLATIONS.fr.radarTitle}`);
     });
 });

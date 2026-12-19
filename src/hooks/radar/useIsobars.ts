@@ -53,8 +53,8 @@ const loadReader = () => {
       if (!grid || grid.type !== 'regular' || !grid.nx || !grid.ny || grid.latMin === undefined || grid.lonMin === undefined || !grid.dx || !grid.dy) {
         throw new Error(`${ISOBAR_DOMAIN}: graella desconeguda`);
       }
-      // La mateixa instància (i memòria de blocs) que fa servir la temperatura en superfície.
-      const { omFileReader } = om.getProtocolInstance(om.defaultOmProtocolSettings);
+      // La mateixa instància (i memòria de blocs) que fan servir la temperatura en superfície i el vent.
+      const { omFileReader } = om.getProtocolInstance(om.appOmProtocolSettings);
       return { om, reader: omFileReader, grid: grid as RegularGrid };
     });
     readerPromise.catch(() => { readerPromise = null; });

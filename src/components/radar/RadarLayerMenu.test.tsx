@@ -54,15 +54,14 @@ const checked = (name: string) => radio(name).getAttribute('aria-checked') === '
 describe('RadarLayerMenu', () => {
   beforeEach(() => { changeLanguage('ca'); });
 
-  it('dues pestanyes, Temps i Mapa, amb les capes enceses de cadascuna; les fletxes canvien de pestanya', () => {
+  it('dues pestanyes, Meteo i Mapa: Meteo diu quantes capes hi ha enceses; les fletxes canvien de pestanya', () => {
     render(<Harness />);
-    const weather = screen.getByRole('tab', { name: 'Temps' });
-    const map = screen.getByRole('tab', { name: 'Mapa' });
-    // Per defecte: pluja, llamps i núvols (Temps) i nit (Mapa).
-    expect(weather).toHaveTextContent('Temps3');
-    expect(map).toHaveTextContent('Mapa1');
+    const weather = screen.getByRole('tab', { name: 'Meteo 3 actives' });
+    // Mapa diu l'estil triat.
+    const map = screen.getByRole('tab', { name: `Mapa ${BASE_LAYERS.sat_optic.name}` });
+    // Per defecte: pluja, llamps i núvols.
     expect(weather.getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('tabpanel')).toHaveAccessibleName('Temps');
+    expect(screen.getByRole('tabpanel')).toHaveAccessibleName('Meteo 3 actives');
     expect(screen.getByRole('radiogroup', { name: 'Imatge de fons' })).toBeTruthy();
 
     fireEvent.keyDown(weather, { key: 'ArrowRight' });
@@ -83,7 +82,7 @@ describe('RadarLayerMenu', () => {
     fireEvent.click(rain);
     expect(rain.getAttribute('aria-pressed')).toBe('false');
     expect(state.overlays.precip).toBe(false);
-    expect(screen.getByRole('tab', { name: 'Temps' })).toHaveTextContent('Temps2');
+    expect(screen.getByRole('tab', { name: 'Meteo 2 actives' })).toBeTruthy();
   });
 
   it("imatge de fons: «Temperatura» són les masses d'aire en superfície, i «Masses d'aire» les torna a alçada", () => {
@@ -133,24 +132,34 @@ describe('RadarLayerMenu', () => {
     expect(checked('En superfície')).toBe(false);
   });
 
-  it('al mapa de vent, pluja, llamps, imatge de fons i foto NASA es veuen «només al radar», però es poden canviar', () => {
+  it("al mapa de vent, el menú només té el que s'hi veu: isobares, noms i relleu 3D", () => {
     render(<Harness view="wind" />);
-    expect(screen.getByRole('button', { name: 'Pluja' })).toHaveAccessibleDescription(/^Només al radar\./);
-    expect(screen.getByRole('button', { name: 'Llamps' })).toHaveAccessibleDescription(/^Només al radar\./);
-    expect(screen.getByRole('button', { name: 'Isobares' })).not.toHaveAccessibleDescription(/Només al radar/);
-    expect(screen.getByRole('radiogroup', { name: 'Imatge de fons' })).toHaveAccessibleDescription(/^Només al radar · /);
+    // Sense pestanyes: un sol grup, amb el seu títol.
+    const menu = screen.getByRole('dialog', { name: 'Capes del vent' });
+    expect(within(menu).queryByRole('tab')).toBeNull();
+    for (const name of ['Isobares', 'Noms', 'Relleu 3D']) expect(within(menu).getByRole('button', { name })).toBeTruthy();
+    for (const name of ['Pluja', 'Llamps', 'Nit', 'Foto NASA', 'Focs']) expect(within(menu).queryByRole('button', { name })).toBeNull();
+    expect(within(menu).queryByRole('radiogroup', { name: 'Imatge de fons' })).toBeNull();
+    expect(within(menu).queryByRole('radiogroup', { name: 'Estil del mapa' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Pluja' }));
-    expect(state.overlays.precip).toBe(false);
+    // Els comptes, només del que s'hi veu: la pluja, els núvols i la nit hi són encesos però no s'hi compten.
+    expect(within(menu).getByText('Cap activa')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Capes del mapa · 0 capes actives$/ })).toBeTruthy();
+    expect(screen.queryByTestId('layers-active-count')).toBeNull();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Mapa' }));
-    expect(screen.getByRole('button', { name: 'Foto NASA' })).toHaveAccessibleDescription(/^Només al radar\./);
-    expect(screen.getByRole('button', { name: 'Nit' })).not.toHaveAccessibleDescription(/Només al radar/);
+    // Les isobares s'encenen aquí, amb el nivell a sota; el botó diu «Capes» i el número va del color del vent.
+    fireEvent.click(within(menu).getByRole('button', { name: 'Isobares' }));
+    expect(state.overlays.isobars).toBe(true);
+    expect(radio('En superfície')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Capes del mapa · 1 capa activa$/ })).toHaveTextContent(/^Capes1$/);
+    expect(screen.getByTestId('layers-active-count')).toHaveClass('bg-emerald-400');
+    // El que era del radar no s'ha tocat.
+    expect(state.overlays.precip).toBe(true);
   });
 
   it('estil del mapa: un radiogroup amb els quatre mapes; la Terra de Nit no hi surt', () => {
     render(<Harness />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Mapa' }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Mapa/ }));
     const group = screen.getByRole('radiogroup', { name: 'Estil del mapa' });
     expect(within(group).getAllByRole('radio').map((el) => el.textContent)).toEqual(['Fosc', 'Clar', 'Relleu', 'Satèl·lit']);
     fireEvent.click(radio('Relleu'));

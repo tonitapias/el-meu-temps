@@ -15,14 +15,12 @@ import {
   Moon,
   Camera,
   CloudRain,
-  CloudSun,
   Type as TypeIcon,
   Flame,
   Mountain,
   Zap,
   MapPin,
   Gauge,
-  Map as MapIcon,
   Check
 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
@@ -33,9 +31,11 @@ import {
   CloudSource,
   type AirmassSource,
   HdAgency,
-  OverlayToggleKey
+  OverlayToggleKey,
+  getCloudSource
 } from '../../utils/radarPhysics';
 import { countActiveLayers } from '../../utils/radarLayerPrefs';
+import { windViewOverlays } from '../../utils/windField';
 
 // Menú de capes del radar, en dues pestanyes que responen dues preguntes:
 // - Temps: quin temps vull veure. A dalt, les capes que se sumen damunt del
@@ -137,6 +137,77 @@ const COAST_COLOR: Partial<Record<BaseLayerType, string>> = {
   sat_optic: 'rgba(255,255,255,0.55)'
 };
 
+// Miniatures de les pestanyes, com les de Radar i Vent de la capçalera, però del que tens triat: a Meteo, la imatge de
+// fons amb el que hi ha a sobre (pluja, llamps, isobares), el mapa del temps en petit; a Mapa, l'estil del mapa amb la
+// costa i, si hi ha els noms, un poble amb el seu nom. La de Meteo és també el botó de capes, en gran. Al mapa de vent, el
+// fons és el vent (com la pestanya Vent de dalt): la pluja, els llamps i els núvols no s'hi veuen.
+const THUMB_SMALL = 'relative w-9 h-9 shrink-0 rounded-lg overflow-hidden ring-1 ring-white/10';
+function WeatherTabThumb({
+  backdrop,
+  rain,
+  lightning,
+  isobars,
+  wind,
+  className = THUMB_SMALL
+}: {
+  backdrop: Backdrop;
+  rain: boolean;
+  lightning: boolean;
+  isobars: boolean;
+  wind?: boolean;
+  className?: string;
+}) {
+  return (
+    <span aria-hidden="true" className={className} style={wind ? undefined : PICTURES[backdrop]}>
+      <svg viewBox="0 0 36 36" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 w-full h-full">
+        {wind && (
+          <g transform="scale(0.9)">
+            <rect width="40" height="40" fill="#1d4fbf" />
+            <path d="M0 14 C12 10 24 22 40 15 L40 40 L0 40 Z" fill="#0fb5c9" />
+            <path d="M0 24 C12 20 24 31 40 25 L40 40 L0 40 Z" fill="#16b886" />
+            <path d="M0 33 C12 29 24 38 40 33 L40 40 L0 40 Z" fill="#f2c12e" />
+            <path d="M3 9 C12 5 22 13 37 7" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" fill="none" opacity="0.85" />
+            <path d="M3 19 C13 15 23 24 37 17" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" fill="none" opacity="0.85" />
+          </g>
+        )}
+        {isobars && (
+          <>
+            <path d="M-2 9 C9 3 22 15 38 8" stroke="rgba(15,23,42,0.6)" strokeWidth="2.6" fill="none" />
+            <path d="M-2 9 C9 3 22 15 38 8" stroke="#fff" strokeWidth="1.1" fill="none" />
+            <path d="M-2 25 C9 19 22 31 38 24" stroke="rgba(15,23,42,0.6)" strokeWidth="2.6" fill="none" />
+            <path d="M-2 25 C9 19 22 31 38 24" stroke="#fff" strokeWidth="1.1" fill="none" />
+          </>
+        )}
+        {rain && (
+          <>
+            <ellipse cx="13" cy="19" rx="10" ry="6.5" fill="#0e7490" />
+            <ellipse cx="14" cy="20" rx="5.5" ry="3.6" fill="#16a34a" />
+            <ellipse cx="15" cy="20.5" rx="2.4" ry="1.6" fill="#facc15" />
+          </>
+        )}
+        {lightning && <path d="M27 5 L21.5 17 H25.5 L22.5 30 L31.5 14 H27.5 L30.5 5 Z" fill="#fbbf24" stroke="rgba(15,23,42,0.7)" strokeWidth="0.8" strokeLinejoin="round" />}
+      </svg>
+    </span>
+  );
+}
+
+function MapTabThumb({ base, labels }: { base: BaseLayerType; labels: boolean }) {
+  const light = base === 'light' || base === 'relief';
+  return (
+    <span aria-hidden="true" className="relative w-9 h-9 shrink-0 rounded-lg overflow-hidden ring-1 ring-white/10" style={PICTURES[base]}>
+      <svg viewBox="0 0 36 36" className="absolute inset-0 w-full h-full">
+        <path d="M0 27 C 6 24, 8 15, 14 17 S 22 26, 27 20 S 32 9, 36 12" fill="none" stroke={COAST_COLOR[base] ?? 'rgba(255,255,255,0.5)'} strokeWidth="1.4" />
+        {labels && (
+          <>
+            <circle cx="11" cy="9" r="2" fill={light ? '#1e293b' : '#fff'} />
+            <rect x="15" y="7.5" width="14" height="3" rx="1.5" fill={light ? '#1e293b' : '#fff'} opacity="0.85" />
+          </>
+        )}
+      </svg>
+    </span>
+  );
+}
+
 const HD_AGENCIES: HdAgency[] = ['meteosat', 'goes', 'himawari'];
 const HD_NAMES: Record<HdAgency, string> = { meteosat: 'Meteosat', goes: 'GOES', himawari: 'Himawari' };
 
@@ -175,8 +246,6 @@ function LayerTile({
   desc,
   accent,
   on,
-  radarOnly,
-  radarOnlyLabel,
   onClick
 }: {
   id: string;
@@ -186,8 +255,6 @@ function LayerTile({
   desc: string;
   accent: Accent;
   on: boolean;
-  radarOnly: boolean;
-  radarOnlyLabel: string;
   onClick: () => void;
 }) {
   return (
@@ -198,9 +265,9 @@ function LayerTile({
       aria-describedby={`${id}-desc`}
       title={desc}
       onClick={onClick}
-      className={`min-h-[88px] p-2.5 flex flex-col justify-between gap-2 rounded-2xl border text-left transition-colors ${FOCUS} ${on ? TILE_ON[accent] : TILE_IDLE} ${radarOnly ? 'border-dashed' : ''}`}
+      className={`min-h-[88px] p-2.5 flex flex-col justify-between gap-2 rounded-2xl border text-left transition-colors ${FOCUS} ${on ? TILE_ON[accent] : TILE_IDLE}`}
     >
-      <span aria-hidden="true" className={`flex items-start justify-between ${radarOnly ? 'opacity-45' : ''}`}>
+      <span aria-hidden="true" className="flex items-start justify-between">
         <span className={`w-8 h-8 rounded-full border flex items-center justify-center ${on ? ICON_ON[accent] : ICON_IDLE}`}>
           <Icon className="w-4 h-4" />
         </span>
@@ -210,11 +277,9 @@ function LayerTile({
       </span>
       <span className="min-w-0">
         <span id={`${id}-name`} className="block text-sm font-bold leading-tight text-white">{label}</span>
-        <span aria-hidden="true" className={`block mt-0.5 text-xs leading-tight ${radarOnly ? 'text-amber-200' : 'text-slate-400'}`}>
-          {radarOnly ? radarOnlyLabel : sub}
-        </span>
+        <span aria-hidden="true" className="block mt-0.5 text-xs leading-tight text-slate-400">{sub}</span>
       </span>
-      <span id={`${id}-desc`} className="sr-only">{radarOnly ? `${radarOnlyLabel}. ${desc}` : desc}</span>
+      <span id={`${id}-desc`} className="sr-only">{desc}</span>
     </button>
   );
 }
@@ -226,7 +291,6 @@ function PictureOption({
   coast,
   selected,
   tabbable,
-  dimmed,
   tall,
   onSelect,
   onKeyDown
@@ -237,7 +301,6 @@ function PictureOption({
   selected: boolean;
   // El que rep el focus amb Tab: l'opció triada (o la primera, si no n'hi ha cap).
   tabbable: boolean;
-  dimmed?: boolean;
   tall?: boolean;
   onSelect: () => void;
   onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => void;
@@ -254,7 +317,7 @@ function PictureOption({
         selected ? 'border-cyan-400' : 'border-white/10 hover:border-white/30'
       }`}
     >
-      <span aria-hidden="true" className={`absolute inset-0 ${dimmed ? 'opacity-35' : ''}`} style={picture}>
+      <span aria-hidden="true" className="absolute inset-0" style={picture}>
         {coast && (
           <svg viewBox="0 0 90 40" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
             <path d="M0 30 C 14 26, 18 16, 30 18 S 46 30, 58 22 S 74 8, 90 14" fill="none" stroke={coast} strokeWidth="1.5" />
@@ -437,9 +500,6 @@ export function RadarLayerMenu({
     if (dy > 48 && Math.abs(touch.clientX - start.x) < dy) setShowLayerMenu(false);
   };
 
-  const radarOnly = view === 'wind';
-  const radarOnlyLabel = t('layerRadarOnly', 'Només al radar');
-
   // --- Temps: la imatge de fons ---
   const backdrop: Backdrop = isHd ? 'hd' : cloudSource === 'airmass' ? (overlays.airmassSurface ? 'temperature' : 'airmass') : cloudSource === 'global' ? 'global' : 'none';
   const backdropOptions: { value: Backdrop; label: string }[] = [
@@ -480,19 +540,23 @@ export function RadarLayerMenu({
   const hdModeAvailable = cloudSource === 'meteosat' || cloudSource === 'goes';
 
   // --- Rajoles ---
-  type TileItem = { key: OverlayToggleKey; icon: IconType; label: string; sub: string; desc: string; accent: Accent; radarOnly?: boolean };
+  type TileItem = { key: OverlayToggleKey; icon: IconType; label: string; sub: string; desc: string; accent: Accent };
   const weatherItems: TileItem[] = [
-    { key: 'precip', icon: CloudRain, label: t('layerRain', 'Pluja'), sub: t('layerRainSub', 'Radar'), desc: t('layerRainDesc', 'On plou o neva ara, segons el radar'), accent: 'cyan', radarOnly: true },
-    { key: 'lightning', icon: Zap, label: t('layerLightningShort', 'Llamps'), sub: t('layerLightningSub', 'En directe'), desc: t('layerLightningDesc', 'Descàrregues dels darrers minuts'), accent: 'amber', radarOnly: true },
+    { key: 'precip', icon: CloudRain, label: t('layerRain', 'Pluja'), sub: t('layerRainSub', 'Radar'), desc: t('layerRainDesc', 'On plou o neva ara, segons el radar'), accent: 'cyan' },
+    { key: 'lightning', icon: Zap, label: t('layerLightningShort', 'Llamps'), sub: t('layerLightningSub', 'En directe'), desc: t('layerLightningDesc', 'Descàrregues dels darrers minuts'), accent: 'amber' },
     { key: 'isobars', icon: Gauge, label: t('layerIsobarsShort', 'Isobares'), sub: t('layerIsobarsSub', 'Pressió'), desc: t('layerIsobarsDesc', "Pressió de l'ECMWF, a nivell del mar o en alçada (500 hPa): més línies com més t'hi acostes"), accent: 'indigo' }
   ];
   const detailItems: TileItem[] = [
     { key: 'night', icon: Moon, label: t('layerNightShort', 'Nit'), sub: t('layerNightSub', 'Ombra de la nit'), desc: t('layerNightDesc', 'Enfosqueix on ja és de nit'), accent: 'indigo' },
     { key: 'labels', icon: TypeIcon, label: t('layerLabelsShort', 'Noms'), sub: t('layerLabelsSub', 'Ciutats i països'), desc: t('layerLabelsDesc', 'Noms de ciutats, regions i països'), accent: 'white' },
     { key: 'terrain3D', icon: Mountain, label: t('layerTerrainShort', 'Relleu 3D'), sub: t('layerTerrainSub', 'Muntanyes'), desc: t('layerTerrainDesc', 'Aixeca les muntanyes i inclina el mapa'), accent: 'emerald' },
-    { key: 'nasaReal', icon: Camera, label: t('layerNasaShort', 'Foto NASA'), sub: t('layerNasaSub', 'Color real'), desc: t('layerNasaDesc', 'Color real del darrer dia complet, no en directe'), accent: 'cyan', radarOnly: true },
+    { key: 'nasaReal', icon: Camera, label: t('layerNasaShort', 'Foto NASA'), sub: t('layerNasaSub', 'Color real'), desc: t('layerNasaDesc', 'Color real del darrer dia complet, no en directe'), accent: 'cyan' },
     { key: 'nasaFires', icon: Flame, label: t('layerFiresShort', 'Focs'), sub: t('layerFiresSub', 'Del dia abans'), desc: t('layerFiresDesc', 'Incendis detectats per satèl·lit el dia abans'), accent: 'orange' }
   ];
+  // Al mapa de vent, només el que s'hi veu: els colors del vent tapen el mapa (86 % d'opacitat), i la nit, els focs o
+  // l'estil del mapa quedaven a sota sense notar-se (el Clar, a més, aclaria els colors i enfosquia les isobares).
+  const WIND_KEYS: OverlayToggleKey[] = ['isobars', 'labels', 'terrain3D'];
+  const windItems = [...weatherItems, ...detailItems].filter((item) => WIND_KEYS.includes(item.key));
   const renderTile = (item: TileItem) => (
     <LayerTile
       key={item.key}
@@ -503,8 +567,6 @@ export function RadarLayerMenu({
       desc={item.desc}
       accent={item.accent}
       on={overlays[item.key]}
-      radarOnly={radarOnly && !!item.radarOnly}
-      radarOnlyLabel={radarOnlyLabel}
       onClick={() => (item.key === 'night' ? handleNightEasterEgg() : toggleOverlay(item.key))}
     />
   );
@@ -513,20 +575,58 @@ export function RadarLayerMenu({
   const baseKeys = (Object.keys(baseLayers) as BaseLayerType[]).filter((key) => key !== 'black_marble'); // l'easter egg no surt al menú
   const baseSelected = activeBaseLayer !== 'black_marble'; // amb la Terra de Nit no n'hi ha cap de triat
 
-  // Número al botó i a cada pestanya: quantes capes hi ha enceses (la imatge de fons, una).
-  const activeCount = countActiveLayers(overlays);
-  const weatherCount = [overlays.precip, overlays.lightning, overlays.isobars, cloudSource !== 'none'].filter(Boolean).length;
-  const mapCount = activeCount - weatherCount;
+  // Número al botó i a cada pestanya: quantes capes hi ha enceses (la imatge de fons, una). Al mapa de vent, només
+  // les que s'hi veuen (isobares, noms i relleu): la resta són del radar i no s'hi compten.
+  const shown = view === 'wind' ? windViewOverlays(overlays) : overlays;
+  const activeCount = countActiveLayers(shown);
+  const weatherCount = [shown.precip, shown.lightning, shown.isobars, getCloudSource(shown) !== 'none'].filter(Boolean).length;
   const activeLabel = t('layersActiveCount', {
     count: activeCount,
     defaultValue_one: '{{count}} capa activa',
     defaultValue_other: '{{count}} capes actives'
   });
+  const activeShort = (count: number) =>
+    count === 0
+      ? t('layersTabNone', 'Cap activa')
+      : t('layersTabActive', { count, defaultValue_one: '{{count}} activa', defaultValue_other: '{{count}} actives' });
 
-  const tabs: { key: Tab; id: string; panelId: string; icon: IconType; label: string; count: number }[] = [
-    { key: 'weather', id: ids.tabWeather, panelId: ids.panelWeather, icon: CloudSun, label: t('layersTabWeather', 'Temps'), count: weatherCount },
-    { key: 'map', id: ids.tabMap, panelId: ids.panelMap, icon: MapIcon, label: t('layersTabMap', 'Mapa'), count: mapCount }
+  // Pestanyes: una miniatura del que tens triat, el nom i, a sota, l'estat. A Meteo, quantes capes hi ha enceses («3
+  // actives»: abans era un número sol, que no deia de què); a Mapa, l'estil del mapa.
+  const tabs: { key: Tab; id: string; panelId: string; thumb: ReactNode; label: string; sub: string }[] = [
+    {
+      key: 'weather', id: ids.tabWeather, panelId: ids.panelWeather, label: t('layersTabWeather', 'Meteo'),
+      thumb: <WeatherTabThumb backdrop={backdrop} wind={view === 'wind'} rain={shown.precip} lightning={shown.lightning} isobars={shown.isobars} />,
+      sub: activeShort(weatherCount)
+    },
+    {
+      key: 'map', id: ids.tabMap, panelId: ids.panelMap, label: t('layersTabMap', 'Mapa'),
+      thumb: <MapTabThumb base={activeBaseLayer} labels={overlays.labels} />,
+      sub: baseLayers[activeBaseLayer]?.name ?? ''
+    }
   ];
+  // Isobares: pressió a nivell del mar o isohipses de 500 hPa (al radar i al vent).
+  const isobarLevel = (
+    <div className="space-y-1.5">
+      <h3 id={ids.isobars} className="text-xs font-semibold text-slate-300">{t('layerIsobarsShort', 'Isobares')}</h3>
+      <Segmented
+        label={t('isobarLevelLabel', 'Nivell de les isobares')}
+        accent="indigo"
+        options={[
+          { value: false, label: t('isobarLevelSurface', 'En superfície') },
+          { value: true, label: t('isobarLevelUpper', 'En alçada · 500 hPa') }
+        ]}
+        value={overlays.isobarsUpper}
+        onChange={() => toggleOverlay('isobarsUpper')}
+      />
+    </div>
+  );
+  const panelClass =
+    'flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-[max(env(safe-area-inset-bottom,16px),16px)] space-y-4 [scrollbar-width:thin] [scrollbar-color:rgba(6,182,212,0.4)_transparent]';
+
+  // El color de la pestanya triada, el del mapa que es veu: verd al de vent, cian al radar (com Radar i Vent a dalt).
+  const tabAccent = view === 'wind'
+    ? { on: 'bg-emerald-500/[0.14] border-emerald-400/70', text: 'text-emerald-300', ring: 'focus-visible:ring-emerald-300/90', badge: 'bg-emerald-400', open: 'border-emerald-400' }
+    : { on: 'bg-cyan-500/[0.14] border-cyan-400/70', text: 'text-cyan-300', ring: 'focus-visible:ring-cyan-300/90', badge: 'bg-cyan-400', open: 'border-cyan-400' };
 
   return (
     // Mòbil: aquest contenidor no es posiciona; el botó i el full es col·loquen
@@ -540,22 +640,36 @@ export function RadarLayerMenu({
         ref={buttonRef}
         type="button"
         onClick={() => setShowLayerMenu(!showLayerMenu)}
-        className={`absolute top-[max(env(safe-area-inset-top,16px),16px)] right-[max(env(safe-area-inset-right,16px),16px)] z-[1010] sm:relative sm:z-auto shrink-0 pointer-events-auto p-3.5 sm:p-4 rounded-2xl border transition-colors duration-200 shadow-[0_8px_32px_rgba(0,0,0,0.8)] active:scale-95 ${FOCUS} ${
-          showLayerMenu
-            ? 'bg-cyan-950/90 border-cyan-400 text-cyan-300'
-            : 'bg-black/75 border-white/15 text-slate-200 hover:bg-black/85 hover:text-white hover:border-white/30'
+        // Una miniatura del que tens encès (la mateixa de la pestanya Meteo), amb «Capes» i la icona de capes a sota: la
+        // icona sola no deia què era, i el número sol no deia de què. La icona és la de la insígnia del Radar a la barra de
+        // pestanyes de l'app. Vora blanca perquè no es confongui amb el mapa; amb el menú obert, del color del mapa.
+        className={`absolute top-[max(env(safe-area-inset-top,16px),16px)] right-[max(env(safe-area-inset-right,16px),16px)] z-[1010] sm:relative sm:z-auto shrink-0 pointer-events-auto w-[60px] h-[60px] sm:w-16 sm:h-16 rounded-2xl border-2 bg-slate-900 transition-colors duration-200 shadow-[0_8px_32px_rgba(0,0,0,0.8)] active:scale-95 ${FOCUS} ${
+          showLayerMenu ? tabAccent.open : 'border-white/80 hover:border-white'
         }`}
         title={t('layerControl')}
         aria-label={`${t('layerControl')} · ${activeLabel}`}
         aria-expanded={showLayerMenu}
         aria-controls={showLayerMenu ? ids.panel : undefined}
       >
-        <Layers className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true" />
+        <span aria-hidden="true" className="absolute inset-0 rounded-[14px] overflow-hidden">
+          <WeatherTabThumb
+            backdrop={backdrop}
+            wind={view === 'wind'}
+            rain={shown.precip}
+            lightning={shown.lightning}
+            isobars={shown.isobars}
+            className="absolute inset-0"
+          />
+          <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 py-0.5 bg-black/75 text-[11px] font-bold leading-tight text-white">
+            <Layers className="w-3 h-3 shrink-0" aria-hidden="true" />
+            {t('layersTitle', 'Capes')}
+          </span>
+        </span>
         {activeCount > 0 && (
           <span
             aria-hidden="true"
             data-testid="layers-active-count"
-            className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-cyan-400 text-slate-950 text-[11px] font-black leading-5 text-center shadow-[0_2px_6px_rgba(0,0,0,0.6)]"
+            className={`absolute -top-2 -right-2 min-w-[20px] h-5 px-1 rounded-full ${tabAccent.badge} text-slate-950 text-[11px] font-black leading-5 text-center shadow-[0_2px_6px_rgba(0,0,0,0.6)]`}
           >
             {activeCount}
           </span>
@@ -571,14 +685,24 @@ export function RadarLayerMenu({
           tabIndex={-1}
           className="absolute inset-x-0 bottom-0 z-[1010] max-h-[calc(100%-76px)] sm:static sm:z-auto sm:w-[400px] sm:max-w-[calc(100vw-120px)] sm:max-h-full sm:min-h-0 pointer-events-auto flex flex-col bg-slate-950 border-t sm:border border-white/15 rounded-t-[1.6rem] sm:rounded-3xl shadow-[0_-16px_48px_rgba(0,0,0,0.55)] sm:shadow-[0_24px_64px_rgba(0,0,0,0.7)] outline-none"
         >
-          <h2 id={ids.title} className="sr-only">{t('layersTitle', 'Capes')}</h2>
+          <h2 id={ids.title} className="sr-only">{view === 'wind' ? t('windLayersTitle', 'Capes del vent') : t('layersTitle', 'Capes')}</h2>
 
-          {/* Capçalera: les dues pestanyes i el botó de tancar (a mòbil, també la nansa per lliscar avall). */}
+          {/* Capçalera: les dues pestanyes (al vent, el títol: només hi ha un grup) i el botó de tancar (a mòbil, també
+              la nansa per lliscar avall). */}
           <div className="shrink-0 px-4 pt-2 pb-3 sm:pt-3" onTouchStart={onHeaderTouchStart} onTouchEnd={onHeaderTouchEnd}>
             <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-white/25 sm:hidden" aria-hidden="true" />
             <div className="flex items-center gap-2">
-              <div role="tablist" aria-label={t('layersTitle', 'Capes')} className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-2xl bg-black/50 border border-white/10 shadow-[inset_0_2px_8px_rgba(0,0,0,0.6)]">
-                {tabs.map(({ key, id, panelId, icon: Icon, label, count }, i) => {
+              {view === 'wind' ? (
+                <div aria-hidden="true" className="flex-1 min-w-0 min-h-[52px] flex items-center gap-2.5">
+                  <WeatherTabThumb backdrop={backdrop} wind rain={false} lightning={false} isobars={shown.isobars} />
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm leading-tight font-bold text-white">{t('windLayersTitle', 'Capes del vent')}</span>
+                    <span className="block mt-0.5 text-[11.5px] leading-snug text-emerald-300">{activeShort(activeCount)}</span>
+                  </span>
+                </div>
+              ) : (
+              <div role="tablist" aria-label={t('layersTitle', 'Capes')} className="flex-1 min-w-0 grid grid-cols-2 gap-2">
+                {tabs.map(({ key, id, panelId, thumb, label, sub }, i) => {
                   const selected = tab === key;
                   return (
                     <button
@@ -591,21 +715,20 @@ export function RadarLayerMenu({
                       tabIndex={selected ? 0 : -1}
                       onClick={() => setTab(key)}
                       onKeyDown={(e) => moveWithArrows(e, i, tabs.length, (next) => setTab(tabs[next].key))}
-                      className={`h-11 px-2 flex items-center justify-center gap-2 max-[359px]:gap-1 rounded-xl border text-xs font-black uppercase tracking-widest max-[359px]:tracking-normal transition-colors ${FOCUS} ${
-                        selected ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200' : 'border-transparent text-slate-400 hover:text-white hover:bg-white/[0.05]'
+                      className={`min-h-[52px] min-w-0 p-1.5 pr-2 flex items-center gap-2 max-[359px]:gap-1.5 rounded-2xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 ${tabAccent.ring} ${
+                        selected ? `${tabAccent.on} text-white` : 'bg-white/[0.03] border-white/10 text-slate-300 hover:bg-white/[0.07] hover:border-white/20'
                       }`}
                     >
-                      <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span className="truncate">{label}</span>
-                      {count > 0 && (
-                        <span aria-hidden="true" className={`shrink-0 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] leading-[18px] font-black tracking-normal text-center ${selected ? 'bg-cyan-400 text-slate-950' : 'bg-white/10 text-slate-300'}`}>
-                          {count}
-                        </span>
-                      )}
+                      {thumb}
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm leading-tight font-bold">{label}</span>{' '}
+                        <span className={`block mt-0.5 text-[11.5px] leading-snug ${selected ? tabAccent.text : 'text-slate-400'}`}>{sub}</span>
+                      </span>
                     </button>
                   );
                 })}
               </div>
+              )}
               <button
                 type="button"
                 onClick={() => setShowLayerMenu(false)}
@@ -617,13 +740,16 @@ export function RadarLayerMenu({
             </div>
           </div>
 
-          {tab === 'weather' ? (
-            <div
-              id={ids.panelWeather}
-              role="tabpanel"
-              aria-labelledby={ids.tabWeather}
-              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-[max(env(safe-area-inset-bottom,16px),16px)] space-y-4 [scrollbar-width:thin] [scrollbar-color:rgba(6,182,212,0.4)_transparent]"
-            >
+          {view === 'wind' ? (
+            <div className={panelClass}>
+              <section aria-labelledby={ids.overlays}>
+                <SectionTitle id={ids.overlays}>{t('windLayersOverTitle', 'A sobre del vent')}</SectionTitle>
+                <div className="grid grid-cols-3 gap-2">{windItems.map(renderTile)}</div>
+              </section>
+              {overlays.isobars && <section className="rounded-2xl bg-white/[0.035] border border-white/10 p-3">{isobarLevel}</section>}
+            </div>
+          ) : tab === 'weather' ? (
+            <div id={ids.panelWeather} role="tabpanel" aria-labelledby={ids.tabWeather} className={panelClass}>
               {/* Capes que se sumen damunt del mapa */}
               <section aria-labelledby={ids.overlays}>
                 <SectionTitle id={ids.overlays}>{t('layersOverlaysTitle', 'A sobre del mapa')}</SectionTitle>
@@ -634,11 +760,7 @@ export function RadarLayerMenu({
               <section>
                 <SectionTitle
                   id={ids.backdrop}
-                  note={
-                    <span className={`text-[11px] font-semibold ${radarOnly ? 'text-amber-200' : 'text-slate-400'}`}>
-                      {radarOnly ? radarOnlyLabel : t('layersOneAtATime', 'Una alhora')}
-                    </span>
-                  }
+                  note={<span className="text-[11px] font-semibold text-slate-400">{t('layersOneAtATime', 'Una alhora')}</span>}
                 >
                   {t('layersBackdropTitle', 'Imatge de fons')}
                 </SectionTitle>
@@ -650,14 +772,13 @@ export function RadarLayerMenu({
                       picture={PICTURES[value]}
                       selected={backdrop === value}
                       tabbable={backdrop === value}
-                      dimmed={radarOnly}
                       onSelect={() => selectBackdrop(value)}
                       onKeyDown={(e) => moveWithArrows(e, i, backdropOptions.length, (next) => selectBackdrop(backdropOptions[next].value))}
                     />
                   ))}
                 </div>
                 <p id={ids.backdropDesc} className="mt-2 px-0.5 text-xs leading-snug text-slate-400">
-                  {radarOnly ? `${radarOnlyLabel} · ${backdropDesc}` : backdropDesc}
+                  {backdropDesc}
                 </p>
               </section>
 
@@ -715,32 +836,12 @@ export function RadarLayerMenu({
                       )}
                     </div>
                   )}
-                  {/* Isobares: pressió a nivell del mar o isohipses de 500 hPa. */}
-                  {overlays.isobars && (
-                    <div className="space-y-1.5">
-                      <h3 id={ids.isobars} className="text-xs font-semibold text-slate-300">{t('layerIsobarsShort', 'Isobares')}</h3>
-                      <Segmented
-                        label={t('isobarLevelLabel', 'Nivell de les isobares')}
-                        accent="indigo"
-                        options={[
-                          { value: false, label: t('isobarLevelSurface', 'En superfície') },
-                          { value: true, label: t('isobarLevelUpper', 'En alçada · 500 hPa') }
-                        ]}
-                        value={overlays.isobarsUpper}
-                        onChange={() => toggleOverlay('isobarsUpper')}
-                      />
-                    </div>
-                  )}
+                  {overlays.isobars && isobarLevel}
                 </section>
               )}
             </div>
           ) : (
-            <div
-              id={ids.panelMap}
-              role="tabpanel"
-              aria-labelledby={ids.tabMap}
-              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-[max(env(safe-area-inset-bottom,16px),16px)] space-y-4 [scrollbar-width:thin] [scrollbar-color:rgba(6,182,212,0.4)_transparent]"
-            >
+            <div id={ids.panelMap} role="tabpanel" aria-labelledby={ids.tabMap} className={panelClass}>
               {/* Estil del mapa: un sol */}
               <section>
                 <SectionTitle id={ids.mapStyle}>{t('layersMapStyleTitle', 'Estil del mapa')}</SectionTitle>

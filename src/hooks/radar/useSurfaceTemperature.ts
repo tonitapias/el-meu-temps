@@ -4,7 +4,7 @@
 // sobre. L'hora és la del model més propera al fotograma que es veu. En canviar d'hora, la nova es carrega
 // amagada i només substitueix l'anterior quan ja és a punt: el mapa no es queda mai en blanc.
 // La biblioteca d'Open-Meteo (lector .om en WebAssembly + workers) es baixa només el primer cop que s'activa.
-import { useEffect, useRef, useState, MutableRefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, MutableRefObject } from 'react';
 import type { Map, MapSourceDataEvent } from 'mapbox-gl';
 import { Z_LAYERS } from '../../utils/radarPhysics';
 import { loadSpatialLatest as loadLatest } from './spatialLatest';
@@ -18,6 +18,7 @@ import {
   type SpatialLatest,
   type SurfaceTempModel
 } from '../../utils/surfaceTemperature';
+import { sampleTemperature, type MapProbeSample, type TempLayerRef } from '../../utils/mapProbe';
 
 type OmLib = typeof import('./openMeteoLayerLib');
 type OmAdapter = ReturnType<OmLib['addMapboxProtocolSupport']>;
@@ -30,8 +31,8 @@ const loadLib = () => {
       const adapter = om.addMapboxProtocolSupport();
       const scale = surfaceTempColorScale();
       adapter.addProtocol('om', om.omProtocol as unknown as Parameters<OmAdapter['addProtocol']>[1], {
-        ...om.defaultOmProtocolSettings,
-        colorScales: { ...om.defaultOmProtocolSettings.colorScales, temperature_2m: scale, temperature: scale }
+        ...om.appOmProtocolSettings,
+        colorScales: { ...om.appOmProtocolSettings.colorScales, temperature_2m: scale, temperature: scale }
       });
       return { om, adapter };
     });
@@ -74,6 +75,11 @@ export interface SurfaceTempStatus {
   validSec: number | null;
 }
 
+export interface SurfaceTempLayer extends SurfaceTempStatus {
+  /** Temperatura en un punt, de la capa que s'hi veu (l'HD si en té dada; si no, el global). Vegeu MapProbeSample. */
+  sampleAt: (lat: number, lon: number) => Promise<MapProbeSample>;
+}
+
 interface Params {
   mapRef: MutableRefObject<Map | null>;
   styleReadyRef: MutableRefObject<boolean>;
@@ -85,7 +91,7 @@ interface Params {
   frameTimestamp: number | null;
 }
 
-export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled, lat, lon, frameTimestamp }: Params): SurfaceTempStatus {
+export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled, lat, lon, frameTimestamp }: Params): SurfaceTempLayer {
   // Estat de la capa mentre és activa (amb la capa apagada, sempre OFF_STATUS).
   const [status, setStatus] = useState<SurfaceTempStatus>({ state: 'loading', label: null, validSec: null });
   const [libReady, setLibReady] = useState(false);
@@ -102,6 +108,9 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
   // Fonts que ja han rebut alguna rajola. Mapbox dona per carregada una font que encara no n'ha demanat cap (just
   // després d'afegir-la): sense això, l'hora nova substituiria la vella abans de tenir res a dibuixar.
   const tileSeenRef = useRef<Set<string>>(new Set());
+  // De cada capa viva: el fitxer (amb la variable, com el demana la biblioteca), el model i l'hora. Per llegir el valor
+  // d'un punt (sampleAt) de les dades que ja pinten els colors.
+  const layerMetaRef = useRef<globalThis.Map<string, TempLayerRef>>(new globalThis.Map());
 
   const models = surfaceTempModelsKey(lat, lon);
 
@@ -110,6 +119,7 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
     shownRef.current = { global: null, hd: null };
     liveRef.current = { global: [], hd: [] };
     tileSeenRef.current.clear();
+    layerMetaRef.current.clear();
   }, [webglKey]);
 
   // 1. Biblioteca i hores dels models, només amb la capa activa.
@@ -173,6 +183,7 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
         const src = sourceIdOf(layerId);
         if (map.getSource(src)) map.removeSource(src);
         tileSeenRef.current.delete(src);
+        layerMetaRef.current.delete(layerId);
       } catch (e) {
         console.warn(`[Temperatura superfície] Error traient ${layerId}:`, e);
       }
@@ -277,7 +288,9 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
       if (!w) return;
       if (!map.getLayer(w.layerId)) {
         try {
-          map.addSource(sourceIdOf(w.layerId), lib.adapter.createRasterSource(`om://${w.url}?variable=temperature_2m`, { tileSize: 512 }) as unknown as Parameters<Map['addSource']>[1]);
+          const omUrl = `om://${w.url}?variable=temperature_2m`;
+          map.addSource(sourceIdOf(w.layerId), lib.adapter.createRasterSource(omUrl, { tileSize: 512 }) as unknown as Parameters<Map['addSource']>[1]);
+          layerMetaRef.current.set(w.layerId, { omUrl, label: w.model.label, validSec: Date.parse(w.valid) / 1000 });
           // L'HD just sota les línies de costa; el global, sota la primera capa HD que hi hagi.
           const firstHd = tier === 'global' ? liveRef.current.hd.find((id) => map.getLayer(id)) : undefined;
           map.addLayer({
@@ -317,7 +330,19 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
     };
   }, [enabled, latest, libReady, frameTimestamp, viewVersion, webglKey, models.value, mapRef, styleReadyRef]);
 
-  return enabled ? status : OFF_STATUS;
+  // El valor d'un punt: de les dades que la biblioteca ja té per pintar la capa que es veu (0,1 ms, sense baixar res).
+  const sampleAt = useCallback(async (pLat: number, pLon: number): Promise<MapProbeSample> => {
+    const lib = libRef.current;
+    if (!lib) return undefined;
+    const layers = (['hd', 'global'] as Tier[])
+      .map((tier) => shownRef.current[tier])
+      .map((id) => (id ? layerMetaRef.current.get(id) : undefined))
+      .filter((m): m is TempLayerRef => m !== undefined);
+    return sampleTemperature(layers, (omUrl) => lib.om.getValueFromLatLong(pLat, pLon, omUrl));
+  }, []);
+
+  const current = enabled ? status : OFF_STATUS;
+  return useMemo(() => ({ ...current, sampleAt }), [current, sampleAt]);
 }
 
 const OFF_STATUS: SurfaceTempStatus = { state: 'off', label: null, validSec: null };

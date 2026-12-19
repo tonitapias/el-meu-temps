@@ -96,7 +96,16 @@ vi.mock('mapbox-gl', () => {
     triggerRepaint() {}
   }
   class Control { constructor(_o?: unknown) {} }
-  const mapboxgl = { Map: FakeMap, NavigationControl: Control, GeolocateControl: Control, accessToken: '' };
+  // El marcador del valor d'un punt: l'element va al document (on Mapbox el posaria dins el mapa).
+  class FakeMarker {
+    el: HTMLElement;
+    lngLat: unknown = null;
+    constructor(o: { element: HTMLElement }) { this.el = o.element; }
+    setLngLat(l: unknown) { this.lngLat = l; this.el.dataset.lngLat = JSON.stringify(l); return this; }
+    addTo() { document.body.appendChild(this.el); return this; }
+    remove() { this.el.remove(); return this; }
+  }
+  const mapboxgl = { Map: FakeMap, NavigationControl: Control, GeolocateControl: Control, Marker: FakeMarker, accessToken: '' };
   return { default: mapboxgl };
 });
 
@@ -104,6 +113,13 @@ vi.mock('mapbox-gl', () => {
 // canvi entre la primera i l'última imatge el dona la prova. Per defecte, no
 // es pot mesurar (null): LibreWXR.
 const frameChange = vi.hoisted(() => ({ byHost: {} as Record<string, { wet: number; changed: number } | null> }));
+// El mapa de vent té els seus tests (utils/windField.test.ts); aquí només compta que la pestanya canviï el mapa.
+const windProbe = vi.hoisted(() => ({ sampleAt: vi.fn(async (_lat: number, _lon: number) => null as unknown) }));
+vi.mock('../hooks/radar/useWindField', () => ({
+  useWindField: () => ({ state: 'off', label: null, validSec: null, readyAtSec: null, sampleAt: windProbe.sampleAt }),
+  useWindTimeline: (_enabled: boolean, nowSec: number) => [nowSec]
+}));
+
 vi.mock('../utils/radarSampling', async (orig) => ({
   ...(await orig<typeof import('../utils/radarSampling')>()),
   measureFrameChange: vi.fn(async (source: { host: string }) => frameChange.byHost[source.host] ?? null)
@@ -164,7 +180,7 @@ const visibleTargets = (m: FakeMapInstance, prefix: string, min: number) =>
   ids(m, prefix).filter((l) => l.layout.visibility === 'visible' && opacityAtZoom3(l) > min).map((l) => l.id);
 
 function renderRadar() {
-  render(<RadarMap lat={41.4} lon={2.17} isActive={true} showLayerMenu={true} setShowLayerMenu={() => {}} />);
+  render(<RadarMap lat={41.4} lon={2.17} view="radar" windOpenedAtSec={0} showLayerMenu={true} setShowLayerMenu={() => {}} />);
   return maps()[maps().length - 1];
 }
 async function mountRadar() {
@@ -422,22 +438,86 @@ describe('RadarMap', () => {
     expect([...hidden]).toEqual([]);
   }, 20000);
 
+  it('al mapa de vent, un toc hi deixa el valor d\'aquell punt; un altre el mou i tocar l\'etiqueta el treu', async () => {
+    windProbe.sampleAt.mockImplementation(async (lat: number) => ({
+      kind: 'wind', kmh: lat > 41.45 ? 23.4 : 40, fromDeg: 315, gust: false, label: 'AROME', validSec: T0
+    }));
+    const props = { lat: 41.4, lon: 2.17, windOpenedAtSec: 0, showLayerMenu: false, setShowLayerMenu: () => {} };
+    const { rerender } = render(<RadarMap {...props} view="wind" />);
+    const map = maps()[maps().length - 1];
+    await act(async () => { map.emit('load'); await sleep(20); });
+    const tap = async (lng: number, lat: number) => {
+      await act(async () => {
+        map.emit('mousedown');
+        map.emit('click', { lngLat: { lng, lat } });
+        await sleep(10);
+      });
+    };
+
+    await tap(2.2, 41.5);
+    const label = screen.getByTestId('map-probe');
+    expect(label.textContent).toContain('23 km/h');
+    expect(label.textContent).toContain('AROME');
+    expect(windProbe.sampleAt).toHaveBeenLastCalledWith(41.5, 2.2);
+    // Un sol punt: un altre toc el mou.
+    await tap(2.3, 41.4);
+    expect(screen.getAllByTestId('map-probe')).toHaveLength(1);
+    expect(screen.getByTestId('map-probe').textContent).toContain('40 km/h');
+    // Sense dada en aquell punt (fora dels models), ho diu.
+    windProbe.sampleAt.mockImplementation(async () => null);
+    await tap(10, 50);
+    expect(screen.getByTestId('map-probe').textContent).toBe(CA.probeNoData);
+
+    // Tocar l'etiqueta la treu (i no en deixa cap de nova).
+    await act(async () => { fireEvent.click(screen.getByTestId('map-probe')); await sleep(10); });
+    expect(screen.queryByTestId('map-probe')).toBeNull();
+
+    // Amb el menú de capes obert, el toc només el tanca.
+    rerender(<RadarMap {...props} showLayerMenu view="wind" />);
+    await tap(2.2, 41.5);
+    expect(screen.queryByTestId('map-probe')).toBeNull();
+
+    // Tornar al radar (sense la capa de temperatura) no en deixa cap.
+    rerender(<RadarMap {...props} view="wind" />);
+    await tap(2.2, 41.5);
+    expect(screen.getByTestId('map-probe')).toBeTruthy();
+    rerender(<RadarMap {...props} view="radar" />);
+    await act(async () => { await sleep(10); });
+    expect(screen.queryByTestId('map-probe')).toBeNull();
+    await tap(2.2, 41.5);
+    expect(screen.queryByTestId('map-probe')).toBeNull();
+    windProbe.sampleAt.mockReset();
+  });
+
   it('després de passar per la pestanya de vent, un sol clic a Play torna a reproduir', async () => {
-    const props = { lat: 41.4, lon: 2.17, showLayerMenu: true, setShowLayerMenu: () => {} };
-    const { rerender } = render(<RadarMap {...props} isActive={true} />);
+    const props = { lat: 41.4, lon: 2.17, windOpenedAtSec: 0, showLayerMenu: true, setShowLayerMenu: () => {} };
+    const { rerender } = render(<RadarMap {...props} view="radar" />);
     const map = maps()[maps().length - 1];
     await act(async () => { map.emit('load'); await sleep(30); });
     await act(async () => { fireEvent.click(screen.getByLabelText(CA.btnPlay)); await sleep(20); });
     expect(screen.getByLabelText(CA.btnPause)).toBeTruthy();
 
-    // Radar → vent: l'animació es pausa.
-    rerender(<RadarMap {...props} isActive={false} />);
+    // Radar → vent: l'animació es pausa i els controls del radar deixen lloc a la barra de previsió.
+    rerender(<RadarMap {...props} view="wind" />);
+    await act(async () => { await sleep(20); });
+    expect(screen.queryByTestId('radar-scrubber')).toBeNull();
+    expect(screen.getByTestId('wind-timeline')).toBeTruthy();
+    expect(screen.queryByLabelText(CA.btnPause)).toBeNull();
+    // El menú de capes ho sap: és el del vent, només amb el que s'hi veu (sense la pluja).
+    const menu = screen.getByRole('dialog', { name: CA.windLayersTitle });
+    expect(within(menu).getByRole('button', { name: CA.layerIsobarsShort })).toBeTruthy();
+    expect(within(menu).queryByRole('button', { name: CA.layerRain })).toBeNull();
+    // Vent o ratxes: es tria aquí i es recorda.
+    fireEvent.click(screen.getByRole('button', { name: CA.windModeGusts }));
+    expect(screen.getByRole('button', { name: CA.windModeGusts })).toHaveAttribute('aria-pressed', 'true');
+    expect(localStorage.getItem('meteoai_wind_colors')).toBe('gusts');
+
+    // Vent → radar: en pausa, i un sol clic ha de tornar a reproduir.
+    rerender(<RadarMap {...props} view="radar" />);
+    expect(screen.queryByTestId('wind-mode')).toBeNull();
+    localStorage.removeItem('meteoai_wind_colors');
     await act(async () => { await sleep(20); });
     expect(screen.getByLabelText(CA.btnPlay)).toBeTruthy();
-
-    // Vent → radar: un sol clic ha de tornar a reproduir.
-    rerender(<RadarMap {...props} isActive={true} />);
-    await act(async () => { await sleep(20); });
     await act(async () => { fireEvent.click(screen.getByLabelText(CA.btnPlay)); await sleep(20); });
     expect(screen.getByLabelText(CA.btnPause)).toBeTruthy();
     const targets = new Set<string>();

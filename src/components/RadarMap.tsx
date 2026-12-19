@@ -29,6 +29,9 @@ import { RadarOverlays } from './radar/RadarOverlays';
 import { RadarPlaybackControls } from './radar/RadarPlaybackControls';
 import { RadarLayerMenu } from './radar/RadarLayerMenu';
 import { RadarLegend } from './radar/RadarLegend';
+import { WindTimeline } from './radar/WindTimeline';
+import { WindModeToggle } from './radar/WindModeToggle';
+import type { WindColorMode } from '../utils/windField';
 
 // 4. ELS NOUS HOOKS (CLEAN ARCHITECTURE)
 import { useAstroEngine } from '../hooks/radar/useAstroEngine';
@@ -38,7 +41,11 @@ import { useMapLifecycle } from '../hooks/radar/useMapLifecycle';
 import { useAirmassTimeline, useAmericasLightningTimeline, useGibsTimeline, useHdTimeline, useLightningTimeline } from '../hooks/radar/useHdTimeline';
 import { useSurfaceTemperature } from '../hooks/radar/useSurfaceTemperature';
 import { useIsobars } from '../hooks/radar/useIsobars';
+import { useWindField, useWindTimeline } from '../hooks/radar/useWindField';
 import { isobarThemeFor } from '../utils/isobars';
+import { windViewOverlays } from '../utils/windField';
+import type { MapProbeKind, MapProbeValue } from '../utils/mapProbe';
+import { MapProbe } from './radar/MapProbe';
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
 
@@ -53,10 +60,30 @@ if (MAPBOX_TOKEN) {
   console.error("Alerta: No s'ha detectat VITE_MAPBOX_TOKEN al fitxer .env");
 }
 
+export type RadarMapView = 'radar' | 'wind';
+
+const NO_PREFETCH: ReadonlyArray<number> = [];
+
+// Què pinten els colors del mapa de vent (vent o ratxes): es recorda d'una vegada per l'altra.
+const WIND_COLORS_KEY = 'meteoai_wind_colors';
+const readWindColors = (): WindColorMode => {
+  try {
+    return localStorage.getItem(WIND_COLORS_KEY) === 'gusts' ? 'gusts' : 'wind';
+  } catch {
+    return 'wind';
+  }
+};
+
 interface RadarMapProps {
   lat: number;
   lon: number;
-  isActive: boolean;
+  /**
+   * Pestanya del modal: el radar o el mapa de vent. Són el mateix mapa de Mapbox (una sola càrrega de mapa i un sol
+   * context WebGL): amb el vent, s'atura l'animació del radar i el vent ocupa el lloc del temps (windViewOverlays).
+   */
+  view: RadarMapView;
+  /** Quan s'ha obert el mapa de vent (segons): la barra de previsió comença a l'hora en punt més propera. */
+  windOpenedAtSec: number;
   // Elevat a RadarModal.tsx: cal que el modal sàpiga si el menú està obert
   // per gestionar correctament Esc / botó enrere sense sortir del modal.
   // Tipat igual que el `useState` real de RadarModal (Dispatch<SetStateAction<boolean>>),
@@ -65,7 +92,14 @@ interface RadarMapProps {
   setShowLayerMenu: Dispatch<SetStateAction<boolean>>;
 }
 
-export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLayerMenu }: RadarMapProps) {
+// Temps que es veu cada hora de la previsió en reproduir-la (comptat des que ja es veu, no des que es demana).
+const WIND_STEP_MS = 900;
+// Hores que es llegeixen per avançat amb la reproducció en marxa. Cada lectura triga 2-4 s (quatre o cinc anades i
+// tornades seguides al dipòsit), però en van unes quantes alhora: amb 4, gairebé una hora nova cada segon. Aturar-la
+// deixa com a molt 4 hores llegides de més (uns 900 KB a la vista inicial).
+const WIND_PREFETCH = 4;
+
+export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMenu, setShowLayerMenu }: RadarMapProps) {
   // L'idioma de l'app (usePreferences().lang, vegeu src/i18n.ts).
   const { t, lang } = useTranslation();
 
@@ -87,6 +121,15 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
   const [activeBaseLayer, setActiveBaseLayer] = useState<BaseLayerType>(initialLayers.base);
   const [showAttribution, setShowAttribution] = useState(false);
   const [overlays, setOverlays] = useState<Overlays>(initialLayers.overlays);
+  const isWind = view === 'wind';
+  // Al mapa de vent, el fons és sempre el fosc: l'estil no surt al menú del vent i el Clar o el Relleu aclarien els
+  // colors (ja no quadraven amb la llegenda) i tornaven fosques les isobares i els noms, que es perdien sobre el blau.
+  // La preferència de l'usuari no canvia: en tornar al radar, hi és.
+  const mapBase: BaseLayerType = isWind ? 'dark' : activeBaseLayer;
+  // El que es dibuixa: les capes de l'usuari, o les del mapa de vent. El menú i les preferències, sempre `overlays`.
+  const mapOverlays = useMemo(() => (isWind ? windViewOverlays(overlays) : overlays), [isWind, overlays]);
+  const viewRef = useRef<RadarMapView>(view);
+  const forMap = useCallback((o: Overlays) => (viewRef.current === 'wind' ? windViewOverlays(o) : o), []);
 
   useEffect(() => {
     saveRadarLayers(activeBaseLayer, overlays);
@@ -95,7 +138,7 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
   // Referències essencials per als Hooks
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const timeDisplayRef = useRef<HTMLSpanElement>(null);
-  const overlaysRef = useRef<Overlays>(overlays);
+  const overlaysRef = useRef<Overlays>(mapOverlays);
   const currentFrameTimestampRef = useRef<number | null>(null);
 
   // Sempre en 24 h i en l'idioma de l'app: abans era el del mòbil i, en anglès, sortia «05:00 PM», que no cap a la
@@ -109,10 +152,10 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
   const toggleOverlay = useCallback((key: OverlayToggleKey) => {
     setOverlays(prev => {
       const next = { ...prev, [key]: !prev[key] };
-      overlaysRef.current = next;
+      overlaysRef.current = forMap(next);
       return next;
     });
-  }, []);
+  }, [forMap]);
 
   // Núvols: l'IR global, els satèl·lits HD i l'Airmass són excloents (CloudSource).
   const setCloudSource = useCallback((source: CloudSource) => {
@@ -125,10 +168,10 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
         hdHimawari: source === 'himawari',
         airmass: source === 'airmass'
       };
-      overlaysRef.current = next;
+      overlaysRef.current = forMap(next);
       return next;
     });
-  }, []);
+  }, [forMap]);
 
   // Satèl·lit HD de la ubicació consultada: el que el menú tria en passar a HD.
   const homeHdAgency = useMemo(() => hdAgencyForPoint(lat, lon), [lat, lon]);
@@ -145,7 +188,7 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
     mapContainerRef,
     lat,
     lon,
-    activeBaseLayer,
+    activeBaseLayer: mapBase,
     BASE_LAYERS,
     overlaysRef,
     setShowLayerMenu,
@@ -159,20 +202,20 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
     mapRef,
     lat,
     lon,
-    activeBaseLayer,
+    activeBaseLayer: mapBase,
     currentFrameTimestampRef,
     styleReadyRef
   });
 
   // Hores pròpies de cada satèl·lit HD i dels llamps: només es demanen amb la
   // capa activa.
-  const { timelineRef: hdTimelineRef, version: hdTimelineVersion } = useHdTimeline(overlays.hdMeteosat);
-  const { timelineRef: goesTimelineRef, version: goesTimelineVersion } = useGibsTimeline('goes', overlays.hdGoes);
-  const { timelineRef: himawariTimelineRef, version: himawariTimelineVersion } = useGibsTimeline('himawari', overlays.hdHimawari);
+  const { timelineRef: hdTimelineRef, version: hdTimelineVersion } = useHdTimeline(mapOverlays.hdMeteosat);
+  const { timelineRef: goesTimelineRef, version: goesTimelineVersion } = useGibsTimeline('goes', mapOverlays.hdGoes);
+  const { timelineRef: himawariTimelineRef, version: himawariTimelineVersion } = useGibsTimeline('himawari', mapOverlays.hdHimawari);
   const gibsTimelineRefs = useMemo(() => ({ goes: goesTimelineRef, himawari: himawariTimelineRef }), [goesTimelineRef, himawariTimelineRef]);
-  const { timelineRef: lightningTimelineRef, version: lightningTimelineVersion } = useLightningTimeline(overlays.lightning);
-  const { timelineRef: americasLightningTimelineRef, version: americasLightningTimelineVersion } = useAmericasLightningTimeline(overlays.lightning);
-  const { timelineRef: airmassTimelineRef, version: airmassTimelineVersion } = useAirmassTimeline(overlays.airmass);
+  const { timelineRef: lightningTimelineRef, version: lightningTimelineVersion } = useLightningTimeline(mapOverlays.lightning);
+  const { timelineRef: americasLightningTimelineRef, version: americasLightningTimelineVersion } = useAmericasLightningTimeline(mapOverlays.lightning);
+  const { timelineRef: airmassTimelineRef, version: airmassTimelineVersion } = useAirmassTimeline(mapOverlays.airmass);
 
   const {
     isPlaying, pausePlayback, framesCount, currentFrameTimestamp, frameIndex, frameTimes, seekFrame,
@@ -200,7 +243,7 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
     lat,
     lon,
     activeBaseLayer,
-    overlays,
+    overlays: mapOverlays,
     styleReadyRef
   });
 
@@ -209,13 +252,13 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
   const [airmassTime, setAirmassTime] = useState<string | null>(null);
   useEffect(() => {
     const state = airmassTimelineRef.current;
-    const known = overlays.airmass && currentFrameTimestamp !== null && (state.status === 'ready' || state.status === 'failed');
+    const known = mapOverlays.airmass && currentFrameTimestamp !== null && (state.status === 'ready' || state.status === 'failed');
     const target = known ? computeAirmassSlot(currentFrameTimestamp, state.timeline, state.nowSec, homeAirmassSource) : null;
     setAirmassTime(target ? formatTime(target.slot) : null);
-  }, [overlays.airmass, currentFrameTimestamp, airmassTimelineVersion, homeAirmassSource, airmassTimelineRef, formatTime]);
+  }, [mapOverlays.airmass, currentFrameTimestamp, airmassTimelineVersion, homeAirmassSource, airmassTimelineRef, formatTime]);
 
   // Masses d'aire en superfície: temperatura a 2 m del model, a l'hora del fotograma que es veu.
-  const showSurfaceTemp = overlays.airmass && overlays.airmassSurface;
+  const showSurfaceTemp = mapOverlays.airmass && mapOverlays.airmassSurface;
   // Amb la temperatura en superfície, el radar de LibreWXR es pinta amb la rampa de sobre la temperatura
   // (useRadarAnimation); RainViewer no la pot servir i hi continua amb la seva paleta.
   const radarPalette = radarData && /rainviewer\.com/i.test(radarData.host) ? 'rainviewer'
@@ -229,6 +272,24 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
     lon,
     frameTimestamp: currentFrameTimestamp
   });
+  // Barra de previsió del mapa de vent: l'hora triada i la reproducció van lligades a quan s'ha obert (en tornar-hi,
+  // es comença de nou per ara, aturat).
+  const windSteps = useWindTimeline(isWind, windOpenedAtSec);
+  const [windSel, setWindSel] = useState<{ anchor: number; index: number } | null>(null);
+  const [windPlayAnchor, setWindPlayAnchor] = useState<number | null>(null);
+  const windIndex = windSel?.anchor === windOpenedAtSec ? Math.min(windSel.index, windSteps.length - 1) : 0;
+  const windAtSec = windSteps[windIndex];
+  const windPlaying = isWind && windPlayAnchor === windOpenedAtSec;
+  const [windColors, setWindColorsState] = useState<WindColorMode>(readWindColors);
+  const setWindColors = useCallback((mode: WindColorMode) => {
+    setWindColorsState(mode);
+    try {
+      localStorage.setItem(WIND_COLORS_KEY, mode);
+    } catch {
+      /* sense memòria del navegador: només per a aquesta vegada */
+    }
+  }, []);
+
   // Isobares de l'ECMWF a l'hora del fotograma: blanques, i fosques sobre el mapa clar i el relleu. Les lletres de
   // les altes i les baixes, les de l'idioma (A/B, H/L, A/D).
   const highLetter = t('isobarHighLetter', 'A');
@@ -238,12 +299,111 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
     mapRef,
     styleReadyRef,
     webglKey,
-    enabled: overlays.isobars,
-    level: overlays.isobarsUpper ? 'upper' : 'surface',
-    frameTimestamp: currentFrameTimestamp,
-    theme: isobarThemeFor(activeBaseLayer, overlays),
+    enabled: mapOverlays.isobars,
+    level: mapOverlays.isobarsUpper ? 'upper' : 'surface',
+    // Al mapa de vent, les isobares de l'hora del vent.
+    frameTimestamp: isWind ? windAtSec : currentFrameTimestamp,
+    theme: isobarThemeFor(mapBase, mapOverlays),
     letters: isobarLetters
   });
+  // Mapa de vent: vent a 10 m del model, colors i partícules, a l'hora de la barra de previsió.
+  const wind = useWindField({
+    mapRef,
+    styleReadyRef,
+    webglKey,
+    enabled: isWind,
+    lat,
+    lon,
+    atSec: windAtSec,
+    mode: windColors,
+    prefetchSecs: windPlaying ? windSteps.slice(windIndex + 1, windIndex + 1 + WIND_PREFETCH) : NO_PREFETCH
+  });
+  const windPlayingNow = windPlaying && wind.state !== 'error';
+
+  // --- El valor d'un punt: un toc al mapa amb la capa de temperatura, o al mapa de vent ---
+  const probeKind: MapProbeKind | null = isWind ? 'wind' : showSurfaceTemp ? 'temperature' : null;
+  const [probe, setProbe] = useState<{ lng: number; lat: number } | null>(null);
+  // Canviar de capa o de mapa treu el punt (el patró de React per ajustar l'estat quan canvia el que el determina).
+  const [probeFor, setProbeFor] = useState<MapProbeKind | null>(probeKind);
+  if (probeFor !== probeKind) {
+    setProbeFor(probeKind);
+    setProbe(null);
+  }
+  const showLayerMenuRef = useRef(showLayerMenu);
+  useEffect(() => { showLayerMenuRef.current = showLayerMenu; }, [showLayerMenu]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !probeKind) return;
+    // Amb el menú de capes obert, el toc només el tanca (useMapLifecycle), com sempre: no hi deixa cap punt. Amb un
+    // dit, després del touchstart el navegador envia un mousedown (amb el menú ja tancat): per això un termini i no
+    // el darrer mousedown.
+    let ignoreUntil = 0;
+    const onDown = () => {
+      if (showLayerMenuRef.current) ignoreUntil = performance.now() + 1000;
+    };
+    const onClick = (e: mapboxgl.MapMouseEvent) => {
+      if (performance.now() < ignoreUntil) {
+        ignoreUntil = 0;
+        return;
+      }
+      setProbe({ lng: e.lngLat.lng, lat: e.lngLat.lat });
+    };
+    map.on('mousedown', onDown);
+    map.on('touchstart', onDown);
+    map.on('click', onClick);
+    return () => {
+      map.off('mousedown', onDown);
+      map.off('touchstart', onDown);
+      map.off('click', onClick);
+    };
+  }, [probeKind, mapRef, webglKey]);
+  // Es torna a llegir quan canvia el que es veu (l'hora, el model, vent o ratxes): amb la reproducció, el número
+  // segueix els colors. Llegir-lo és instantani (les dades ja hi són per pintar-los).
+  const probeSampler = probeKind === 'wind' ? wind.sampleAt : surfaceTemp.sampleAt;
+  const probeTick = probeKind === 'wind'
+    ? `${wind.state}|${wind.label}|${wind.validSec}|${windColors}`
+    : `${surfaceTemp.state}|${surfaceTemp.label}|${surfaceTemp.validSec}`;
+  const probePointKey = probe && probeKind ? `${probeKind}|${probe.lng}|${probe.lat}` : null;
+  const [probeValue, setProbeValue] = useState<{ pointKey: string; value: MapProbeValue | null } | null>(null);
+  useEffect(() => {
+    if (!probe || !probePointKey) return;
+    let cancelled = false;
+    probeSampler(probe.lat, probe.lng).then((value) => {
+      // undefined: ara no es pot llegir (la capa carrega); l'etiqueta es queda com estava.
+      if (!cancelled && value !== undefined) setProbeValue({ pointKey: probePointKey, value });
+    });
+    return () => { cancelled = true; };
+  }, [probe, probePointKey, probeSampler, probeTick]);
+  // Mentre es llegeix un punt nou, res (undefined); en canviar d'hora, el valor d'abans fins que arriba el nou.
+  const shownProbeValue = probeValue && probeValue.pointKey === probePointKey ? probeValue.value : undefined;
+
+  // Reproducció: cada hora es queda WIND_STEP_MS un cop es veu, i a l'última s'atura (cada hora són uns 200 KB: no
+  // torna a començar sola).
+  useEffect(() => {
+    if (!windPlayingNow || wind.readyAtSec !== windAtSec) return;
+    const timer = setTimeout(() => {
+      if (windIndex >= windSteps.length - 1) {
+        setWindPlayAnchor(null);
+        return;
+      }
+      setWindSel({ anchor: windOpenedAtSec, index: windIndex + 1 });
+    }, WIND_STEP_MS);
+    return () => clearTimeout(timer);
+  }, [windPlayingNow, wind.readyAtSec, windAtSec, windIndex, windSteps.length, windOpenedAtSec]);
+
+  const seekWind = useCallback((index: number) => {
+    setWindPlayAnchor(null);
+    setWindSel({ anchor: windOpenedAtSec, index });
+  }, [windOpenedAtSec]);
+  const toggleWindPlay = useCallback(() => {
+    if (windPlaying) {
+      setWindPlayAnchor(null);
+      return;
+    }
+    // Des del final, torna a començar.
+    if (windIndex >= windSteps.length - 1) setWindSel({ anchor: windOpenedAtSec, index: 0 });
+    setWindPlayAnchor(windOpenedAtSec);
+  }, [windPlaying, windIndex, windSteps.length, windOpenedAtSec]);
 
   // --- CONNECTORS FILLS (PONT ENTRE HOOKS) ---
 
@@ -261,17 +421,23 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
     }
   }, [radarData, injectLayersIntoMap, mapRef]);
 
-  // 2. Sincronització global quan canvien els overlays, la baseLayer o el
-  // mapa (webglKey). syncLayersState és estable: no s'executa a cada render.
+  // 2. Sincronització global quan canvien els overlays, la baseLayer, la
+  // pestanya o el mapa (webglKey). syncLayersState és estable: no s'executa a
+  // cada render. Primer, la pestanya i les capes que en depenen, per a l'animació.
+  useEffect(() => {
+    viewRef.current = view;
+    overlaysRef.current = mapOverlays;
+  }, [view, mapOverlays]);
+
   useEffect(() => {
     syncLayersState(
-      overlays,
-      activeBaseLayer,
+      mapOverlays,
+      mapBase,
       applyFrameVisibility,
       currentFrameIndexRef.current,
       radarFramesRef.current.length
     );
-  }, [activeBaseLayer, overlays, webglKey, syncLayersState, applyFrameVisibility, currentFrameIndexRef, radarFramesRef]);
+  }, [mapBase, mapOverlays, webglKey, syncLayersState, applyFrameVisibility, currentFrameIndexRef, radarFramesRef]);
 
   // 2b. Franges HD noves (/hd/meteosat/latest, /hd/goes/latest,
   // /hd/himawari/latest) i d'Airmass (/airmass/latest).
@@ -284,17 +450,17 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
     if (lightningTimelineVersion + americasLightningTimelineVersion > 0) refreshLightningTimeline();
   }, [lightningTimelineVersion, americasLightningTimelineVersion, refreshLightningTimeline]);
 
-  // 3. Gestió del Cicle de Vida Play/Pause vinculat a `isActive`
+  // 3. Play/Pause: l'animació del radar s'atura en passar al mapa de vent.
   useEffect(() => {
-    if (!isActive) {
+    if (isWind) {
       const t = setTimeout(() => { pausePlayback(); }, 0);
       return () => clearTimeout(t);
     }
-  }, [isActive, pausePlayback]);
+  }, [isWind, pausePlayback]);
 
   useEffect(() => {
-    setAnimationActive(isPlaying && isActive);
-  }, [isPlaying, isActive, setAnimationActive]);
+    setAnimationActive(isPlaying && !isWind);
+  }, [isPlaying, isWind, setAnimationActive]);
 
 
   return (
@@ -308,7 +474,8 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
 
       <div key={`mapbox-phoenix-${webglKey}`} ref={mapContainerRef} className="w-full h-full" />
 
-      {/* Per sobre dels controls de reproducció (64 px; la barra de temps és dins la targeta de l'hora). */}
+      {/* Per sobre dels controls de reproducció del radar o de la barra de previsió del vent (64 px; la barra de temps
+          és dins la targeta de l'hora). */}
       <div className="absolute bottom-[calc(max(env(safe-area-inset-bottom,24px),24px)+72px)] left-[max(env(safe-area-inset-left,10px),10px)] z-[999] flex flex-col items-start gap-1.5 pointer-events-none">
         {showAttribution && (
           <>
@@ -379,20 +546,25 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
         )}
         {/* Llegenda plegable: pluja i neu (amb la capa de precipitació), llamps i Airmass. */}
         <RadarLegend
-          showPrecip={overlays.precip}
-          showLightning={overlays.lightning}
+          showPrecip={mapOverlays.precip}
+          showLightning={mapOverlays.lightning}
           palette={radarPalette}
-          showAirmass={overlays.airmass && !overlays.airmassSurface}
+          showAirmass={mapOverlays.airmass && !mapOverlays.airmassSurface}
           airmassTime={airmassTime}
           showSurfaceTemp={showSurfaceTemp}
           surfaceTempModel={surfaceTemp.label}
           surfaceTempTime={surfaceTemp.validSec !== null ? formatTime(surfaceTemp.validSec) : null}
           surfaceTempState={surfaceTemp.state}
-          showIsobars={overlays.isobars}
+          showIsobars={mapOverlays.isobars}
           isobarStep={isobars.step}
           isobarUpper={isobars.level === 'upper'}
           isobarTime={isobars.validSec !== null ? formatTime(isobars.validSec) : null}
           isobarState={isobars.state}
+          showWind={isWind}
+          windModel={wind.label}
+          windTime={wind.validSec !== null ? formatTime(wind.validSec) : null}
+          windState={wind.state}
+          windGusts={windColors === 'gusts'}
         />
         <button
           onClick={() => setShowAttribution(v => !v)}
@@ -410,6 +582,17 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
         <div className="absolute w-6 h-6 border border-cyan-500/30 rounded-full"></div>
       </div>
 
+      {probeKind && probe && (
+        <MapProbe
+          mapRef={mapRef}
+          webglKey={webglKey}
+          point={probe}
+          value={shownProbeValue}
+          formatTime={formatTime}
+          onRemove={() => setProbe(null)}
+        />
+      )}
+
       <RadarLayerMenu
         showLayerMenu={showLayerMenu}
         setShowLayerMenu={setShowLayerMenu}
@@ -422,9 +605,10 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
         homeHdAgency={homeHdAgency}
         homeAirmassSource={homeAirmassSource}
         baseLayers={BASE_LAYERS}
+        view={view}
       />
 
-      <RadarPlaybackControls
+      {!isWind && <RadarPlaybackControls
         isPlaying={isPlaying}
         togglePlay={togglePlay}
         framesCount={framesCount}
@@ -436,7 +620,27 @@ export default function RadarMap({ lat, lon, isActive, showLayerMenu, setShowLay
         frameIndex={frameIndex}
         frameTimes={frameTimes}
         onSeek={seekFrame}
-      />
+      />}
+
+      {/* A l'altura de la llegenda, a la dreta: a sobre de la barra de previsió. */}
+      {isWind && (
+        <div className="absolute bottom-[calc(max(env(safe-area-inset-bottom,24px),24px)+72px)] right-[max(env(safe-area-inset-right,10px),10px)] z-[999]">
+          <WindModeToggle mode={windColors} onChange={setWindColors} />
+        </div>
+      )}
+
+      {isWind && (
+        <WindTimeline
+          steps={windSteps}
+          index={windIndex}
+          onSeek={seekWind}
+          playing={windPlayingNow}
+          onTogglePlay={toggleWindPlay}
+          loading={wind.state === 'loading'}
+          nowSec={windOpenedAtSec}
+          formatTime={formatTime}
+        />
+      )}
 
     </div>
   );

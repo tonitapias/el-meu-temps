@@ -1,10 +1,15 @@
 import { useId, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronUp, CloudRain, Gauge, Snowflake, Thermometer, Zap } from 'lucide-react';
+import { ChevronDown, ChevronUp, CloudRain, Gauge, Snowflake, Thermometer, Wind, Zap } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { RAIN_OVER_TEMP_LEGEND_COLORS, SURFACE_TEMP_LEGEND_TICKS, surfaceTempLegendGradient } from '../../utils/surfaceTemperature';
+import { windLegendGradient } from '../../utils/windField';
 
 // Masses d'aire en superfície: la paleta absoluta de temperatures de l'app, contínua (utils/surfaceTemperature.ts).
 const SURFACE_TEMP_GRADIENT = surfaceTempLegendGradient();
+// Vent propi (PROVA): la paleta de velocitats del camp de colors (utils/windField.ts), de 0 a 120 km/h.
+const WIND_LEGEND_MAX = 120;
+const WIND_GRADIENT = windLegendGradient(WIND_LEGEND_MAX);
+const WIND_LEGEND_TICKS = [0, 20, 40, 60, 80, 100, 120] as const;
 
 // Llegenda del radar en un sol botó plegable (a baix a l'esquerra): la
 // precipitació (pluja o neu) i els llamps a la mateixa escala de "menys" a
@@ -92,6 +97,13 @@ interface RadarLegendProps {
   isobarState?: 'off' | 'loading' | 'ready' | 'error';
   /** Les línies que es veuen són les isohipses de 500 hPa (en dam), no les isobares. */
   isobarUpper?: boolean;
+  /** Vent propi actiu: model i hora que es veuen (null mentre carrega) i estat. */
+  showWind?: boolean;
+  windModel?: string | null;
+  windTime?: string | null;
+  windState?: 'off' | 'loading' | 'ready' | 'error';
+  /** Els colors són les ratxes, no el vent mitjà. */
+  windGusts?: boolean;
 }
 
 // Mostra de les isobares: una línia fina i una de gruixuda (cada 20 hPa), amb el vorell fosc de la capa.
@@ -109,13 +121,14 @@ function IsobarSample() {
 export function RadarLegend({
   showPrecip, showLightning, palette = 'nexrad', showAirmass = false, airmassTime = null,
   showSurfaceTemp = false, surfaceTempModel = null, surfaceTempTime = null, surfaceTempState = 'off',
-  showIsobars = false, isobarStep = 4, isobarTime = null, isobarState = 'off', isobarUpper = false
+  showIsobars = false, isobarStep = 4, isobarTime = null, isobarState = 'off', isobarUpper = false,
+  showWind = false, windModel = null, windTime = null, windState = 'off', windGusts = false
 }: RadarLegendProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const cardId = useId();
 
-  if (!showPrecip && !showLightning && !showAirmass && !showSurfaceTemp && !showIsobars) return null;
+  if (!showPrecip && !showLightning && !showAirmass && !showSurfaceTemp && !showIsobars && !showWind) return null;
   const showScale = showPrecip || showLightning;
   const rainColors = palette === 'rainviewer' ? RAINVIEWER_LEGEND_COLORS
     : palette === 'overTemperature' ? RAIN_OVER_TEMP_LEGEND_COLORS : RAIN_LEGEND_COLORS;
@@ -132,8 +145,8 @@ export function RadarLegend({
       >
         {showPrecip
           ? <Steps colors={rainColors.slice(1, 10)} className="w-8" />
-          : showLightning || showSurfaceTemp || showAirmass
-            ? <span aria-hidden="true" className="w-8 h-1.5 rounded-sm" style={{ background: showLightning ? LIGHTNING_GRADIENT : showSurfaceTemp ? SURFACE_TEMP_GRADIENT : AIRMASS_GRADIENT }} />
+          : showLightning || showSurfaceTemp || showAirmass || showWind
+            ? <span aria-hidden="true" className="w-8 h-1.5 rounded-sm" style={{ background: showLightning ? LIGHTNING_GRADIENT : showWind ? WIND_GRADIENT : showSurfaceTemp ? SURFACE_TEMP_GRADIENT : AIRMASS_GRADIENT }} />
             : <IsobarSample />}
         {t('legendTitle', 'Llegenda')}
         <ChevronUp className="w-3 h-3" aria-hidden="true" />
@@ -220,6 +233,7 @@ export function RadarLegend({
           <p className="mt-1.5 max-w-[14rem] whitespace-normal leading-snug text-slate-400">
             {t('legendSurfaceTempHint', 'Previsió del model per a aquesta hora, no una mesura')}
           </p>
+          <p className="mt-1 max-w-[14rem] whitespace-normal leading-snug text-slate-300">{t('probeHint', 'Toca el mapa per veure el valor d\'un punt')}</p>
         </div>
       )}
       {showIsobars && (
@@ -247,6 +261,25 @@ export function RadarLegend({
             <span aria-hidden="true">·</span>
             {isobarUpper ? t('legendIsohypsesCentre', 'alçada al centre') : t('legendIsobarsCentre', 'pressió al centre')}
           </span>
+        </div>
+      )}
+      {showWind && (
+        <div data-testid="wind-legend" className={showScale || showAirmass || showSurfaceTemp || showIsobars ? 'mt-2 pt-1.5 border-t border-white/10' : ''}>
+          <span className="flex items-center gap-1 whitespace-nowrap text-slate-200">
+            <Wind className="w-3 h-3 text-emerald-300 shrink-0" aria-hidden="true" />
+            {windGusts ? t('legendGusts', 'Ratxes a 10 m') : t('legendWind', 'Vent a 10 m')}
+            {windState === 'error'
+              ? <span className="text-slate-400">· {t('legendSurfaceTempError', 'no disponible')}</span>
+              : windModel && windTime
+                ? <span className="text-slate-400">· {windModel} · {windTime}</span>
+                : <span className="text-slate-400">· {t('legendSurfaceTempLoading', 'carregant…')}</span>}
+          </span>
+          <span aria-hidden="true" className="mt-1.5 block w-[150px] h-1.5 rounded-sm" style={{ background: WIND_GRADIENT }} />
+          <span aria-hidden="true" className="mt-1 flex justify-between w-[150px] text-slate-400">
+            {WIND_LEGEND_TICKS.map((k) => <span key={k}>{k}</span>)}
+          </span>
+          <span className="mt-0.5 block w-[150px] text-right text-slate-500">km/h</span>
+          <p className="mt-1 max-w-[14rem] whitespace-normal leading-snug text-slate-300">{t('probeHint', 'Toca el mapa per veure el valor d\'un punt')}</p>
         </div>
       )}
     </div>

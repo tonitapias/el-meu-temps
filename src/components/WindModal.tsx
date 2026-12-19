@@ -1,6 +1,6 @@
 // src/components/WindModal.tsx
 // Modal de detall del vent — dades pures (velocitat, direcció, ratxes) per complementar
-// WindMap.tsx (l'embed de Windy, ja molt visual): brúixola gran amb lectura exacta en graus,
+// mapa de vent del radar (pestanya Vent, ja molt visual): brúixola gran amb lectura exacta en graus,
 // classificació Beaufort oficial (Meteocat/OMM), evolució de 48h amb scrubbing (velocitat +
 // ratxes superposades) i una franja de fletxes de direcció per veure com gira el vent en el
 // temps. Reutilitza hourly.wind_speed_10m/wind_direction_10m/wind_gusts_10m, ja demanats a

@@ -1,0 +1,88 @@
+// src/utils/mapProbe.ts
+// Un toc al mapa amb la capa de temperatura o al mapa de vent: el valor d'aquell punt, llegit de les mateixes dades
+// que pinten els colors (sense baixar res més). Aquí hi ha la part pura: què es llegeix i com es diu.
+import { getCardinalLabel } from './astronomyMath';
+import { formatTemp, type WeatherUnit } from './formatters';
+import { sampleSpeed, sampleWind, type SpeedGrid, type WindGrid } from './windField';
+import type { Language } from '../translations';
+
+export type MapProbeValue =
+  | { kind: 'temperature'; celsius: number; label: string; validSec: number }
+  | { kind: 'wind'; kmh: number; fromDeg: number | null; gust: boolean; label: string; validSec: number };
+
+export type MapProbeKind = MapProbeValue['kind'];
+
+/**
+ * Una lectura: el valor; null si en aquest punt no hi ha dada (fora dels models); undefined si ara no es pot llegir
+ * (la capa encara carrega): llavors l'etiqueta es queda com estava.
+ */
+export type MapProbeSample = MapProbeValue | null | undefined;
+
+/** D'on ve el vent (graus, 0 = nord, 90 = est) a partir de u (cap a l'est) i v (cap al nord). */
+export const windFromDeg = (u: number, v: number): number => ((Math.atan2(-u, -v) * 180) / Math.PI + 360) % 360;
+
+/** Una capa de temperatura que es veu: el seu fitxer (amb la variable), el model i l'hora. */
+export interface TempLayerRef { omUrl: string; label: string; validSec: number }
+
+/**
+ * Temperatura en un punt: de la primera capa (de dalt a baix: l'HD, el global) que hi té dada. `read` és el
+ * getValueFromLatLong de la biblioteca, que llegeix les dades ja carregades per pintar-la (i falla si encara no n'hi ha).
+ * Si no se n'ha pogut llegir cap, undefined (no se sap); si s'han llegit i cap no hi té dada, null.
+ */
+export async function sampleTemperature(
+  layers: TempLayerRef[],
+  read: (omUrl: string) => Promise<{ value: number }>
+): Promise<MapProbeSample> {
+  let readAny = false;
+  for (const layer of layers) {
+    try {
+      const { value } = await read(layer.omUrl);
+      readAny = true;
+      if (Number.isFinite(value)) return { kind: 'temperature', celsius: value, label: layer.label, validSec: layer.validSec };
+    } catch {
+      // Encara sense dades d'aquesta capa (acaba d'arribar): la de sota.
+    }
+  }
+  return readAny ? null : undefined;
+}
+
+interface ShownGrid<G> { grid: G; label: string; validSec: number }
+
+/**
+ * Vent en un punt de les graelles que es veuen al mapa de vent: la velocitat del vent mitjà (o la ratxa, si els colors
+ * són de ratxes), d'on ve (de les partícules, el vent mitjà) i el model i l'hora dels colors, els de la llegenda.
+ */
+export function sampleShownWind(
+  shown: { wind: ShownGrid<WindGrid>; colors: ShownGrid<WindGrid | SpeedGrid> } | null,
+  lat: number,
+  lon: number
+): MapProbeValue | null {
+  if (!shown) return null;
+  const uv = [0, 0];
+  const hasWind = sampleWind(shown.wind.grid, lon, lat, uv);
+  const fromDeg = hasWind ? windFromDeg(uv[0], uv[1]) : null;
+  const { grid, label, validSec } = shown.colors;
+  if ('speed' in grid) {
+    const gust = sampleSpeed(grid, lon, lat);
+    return Number.isFinite(gust) ? { kind: 'wind', kmh: Math.max(0, gust) * 3.6, fromDeg, gust: true, label, validSec } : null;
+  }
+  return hasWind ? { kind: 'wind', kmh: Math.hypot(uv[0], uv[1]) * 3.6, fromDeg, gust: false, label, validSec } : null;
+}
+
+/** El número gran de l'etiqueta: «8°» o «23 km/h», amb les unitats de l'app per a la temperatura. */
+export const probeMainText = (value: MapProbeValue, unit: WeatherUnit): string =>
+  value.kind === 'temperature' ? `${formatTemp(value.celsius, unit)}°` : `${Math.round(value.kmh)} km/h`;
+
+/**
+ * La línia de sota: de quin model i de quina hora és (com a la llegenda) i, del vent, d'on ve i si és la ratxa.
+ * «AROME HD · 20:00», «NO · AROME · 20:00», «Ratxa · NO · ARPEGE · 20:00».
+ */
+export const probeSubText = (value: MapProbeValue, time: string, lang: Language, gustWord: string): string => {
+  const parts: string[] = [];
+  if (value.kind === 'wind') {
+    if (value.gust) parts.push(gustWord);
+    if (value.fromDeg !== null) parts.push(getCardinalLabel(value.fromDeg, lang));
+  }
+  parts.push(value.label, time);
+  return parts.join(' · ');
+};
