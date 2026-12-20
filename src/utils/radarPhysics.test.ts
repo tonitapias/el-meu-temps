@@ -190,7 +190,7 @@ describe('hdAgencyForPoint', () => {
 });
 
 describe('getCloudSource', () => {
-  const base = { precip: true, satIR: false, hdGoes: false, hdMeteosat: false, hdHimawari: false, night: true, labels: false, nasaReal: false, nasaFires: false, terrain3D: false, lightning: true, hdColour: false, airmass: false, airmassSurface: false, isobars: false, isobarsUpper: false };
+  const base = { precip: true, satIR: false, hdGoes: false, hdMeteosat: false, hdHimawari: false, night: true, labels: false, nasaReal: false, nasaFires: false, terrain3D: false, lightning: true, hdColour: false, airmass: false, airmassSurface: false, temperatureUpper: false, isobars: false, isobarsUpper: false };
   it('llegeix la font de núvols dels booleans', () => {
     expect(getCloudSource(base)).toBe('none');
     expect(getCloudSource({ ...base, satIR: true })).toBe('global');
@@ -200,7 +200,7 @@ describe('getCloudSource', () => {
     expect(getCloudSource({ ...base, airmass: true })).toBe('airmass');
   });
 
-  it("el radar s'obre a z7, i a z5 amb un satèl·lit HD o les masses d'aire d'alçada", () => {
+  it("el radar s'obre a z7, a z5 amb un satèl·lit HD o les masses d'aire d'alçada, i a z4 amb la temperatura a 500 hPa", () => {
     expect(radarOpeningZoom(base)).toBe(7);
     expect(radarOpeningZoom({ ...base, satIR: true, nasaReal: true })).toBe(7);
     expect(radarOpeningZoom({ ...base, hdMeteosat: true })).toBe(5);
@@ -209,6 +209,11 @@ describe('getCloudSource', () => {
     expect(radarOpeningZoom({ ...base, airmass: true })).toBe(5);
     // La temperatura en superfície es veu bé de prop.
     expect(radarOpeningZoom({ ...base, airmass: true, airmassSurface: true })).toBe(7);
+    // La de 500 hPa: un embossament d'aire fred no es veuria de prop.
+    expect(radarOpeningZoom({ ...base, airmass: true, airmassSurface: true, temperatureUpper: true })).toBe(4);
+    // El nivell desat no compta si la temperatura no és la capa triada.
+    expect(radarOpeningZoom({ ...base, satIR: true, temperatureUpper: true })).toBe(7);
+    expect(radarOpeningZoom({ ...base, airmass: true, temperatureUpper: true })).toBe(5);
   });
 });
 

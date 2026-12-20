@@ -1,6 +1,6 @@
 import { useEffect, useRef, MutableRefObject, useCallback } from 'react';
 import type { Map } from 'mapbox-gl';
-import { BaseLayerType, Overlays, HD_BOUNDS, NASA_REAL_FULL_OPACITY_ZOOM, COARSE_CLOUDS_MAX_ZOOM, type HdAgency } from '../../utils/radarPhysics';
+import { BaseLayerType, Overlays, HD_BOUNDS, NASA_REAL_FULL_OPACITY_ZOOM, COARSE_CLOUDS_MAX_ZOOM, UPPER_TEMP_MAX_ZOOM, hasUpperTemperature, type HdAgency } from '../../utils/radarPhysics';
 
 // La càmera només es mou quan la capa no es veuria bé on mira l'usuari
 // (abans, la foto NASA i els focs l'allunyaven fins a mig continent i el
@@ -49,6 +49,7 @@ export function useCameraFlight({
     himawari: overlays.hdHimawari
   });
   const prevAirmassUpperRef = useRef(overlays.airmass && !overlays.airmassSurface);
+  const prevUpperTempRef = useRef(hasUpperTemperature(overlays));
   const prevNasaRealRef = useRef(overlays.nasaReal);
   const prevTerrain3DRef = useRef(overlays.terrain3D);
   const prevBlackMarbleRef = useRef(activeBaseLayer === 'black_marble');
@@ -152,6 +153,21 @@ export function useCameraFlight({
       }
     });
   }, [airmassUpper, mapRef, safeCameraExecute]);
+
+  // 2c. Temperatura a 500 hPa: un embossament d'aire fred fa centenars de quilòmetres, i de més a prop de z4 es veuria
+  // una taca d'un sol color. Es manté el lloc. Comptat també en passar d'«En superfície» a «En alçada».
+  const upperTemp = hasUpperTemperature(overlays);
+  useEffect(() => {
+    const turnedOn = upperTemp && !prevUpperTempRef.current;
+    prevUpperTempRef.current = upperTemp;
+    if (!turnedOn) return;
+    safeCameraExecute(() => {
+      const map = mapRef.current;
+      if (map && map.getZoom() > UPPER_TEMP_MAX_ZOOM) {
+        map.flyTo({ zoom: UPPER_TEMP_MAX_ZOOM, pitch: 0, speed: 1.4, essential: true });
+      }
+    });
+  }, [upperTemp, mapRef, safeCameraExecute]);
 
   // 3. NASA Real
   useEffect(() => {

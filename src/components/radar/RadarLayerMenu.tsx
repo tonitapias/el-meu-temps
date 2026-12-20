@@ -42,7 +42,8 @@ import { windViewOverlays } from '../../utils/windField';
 //   mapa (pluja, llamps, isobares), com a rajoles que s'encenen i s'apaguen.
 //   A sota, la imatge de fons, que és una sola alhora (cap, núvols, núvols HD,
 //   masses d'aire o temperatura). Les opcions de la capa triada (satèl·lit HD,
-//   nivell de les isobares) surten sempre al mateix lloc, en un requadre a sota.
+//   nivell de la temperatura, nivell de les isobares) surten sempre al mateix
+//   lloc, en un requadre a sota.
 // - Mapa: com vull el mapa. L'estil del mapa (un sol) i els detalls (nit,
 //   noms, relleu 3D, foto NASA, focs).
 // La gramàtica és la mateixa a tot arreu: una imatge vol dir «en tries una»;
@@ -403,6 +404,7 @@ export function RadarLayerMenu({
     backdrop: `${uid}-backdrop`,
     backdropDesc: `${uid}-backdrop-desc`,
     hd: `${uid}-hd`,
+    temperature: `${uid}-temperature`,
     isobars: `${uid}-isobars`,
     mapStyle: `${uid}-map-style`,
     details: `${uid}-details`
@@ -518,7 +520,10 @@ export function RadarLayerMenu({
     airmass: airmassSource === 'msg'
       ? t('cloudsAirmassDesc', 'Aire fred, sec o càlid en alçada (Airmass), una imatge cada 15 minuts')
       : t('cloudsAirmassDescGlobal', 'Aire fred, sec o càlid en alçada (Airmass), una imatge cada 3 hores'),
-    temperature: t('cloudsAirmassSurfaceDesc', 'Temperatura a 2 m segons el model, hora a hora')
+    // «En alçada», la de 500 hPa de l'ECMWF (cada 3 hores).
+    temperature: overlays.temperatureUpper
+      ? t('cloudsUpperTempDesc', "Temperatura a 500 hPa (uns 5.500 m) de l'ECMWF, cada 3 hores: hi destaquen els embossaments d'aire fred")
+      : t('cloudsAirmassSurfaceDesc', 'Temperatura a 2 m segons el model, hora a hora')
   }[backdrop];
   const selectBackdrop = (next: Backdrop) => {
     if (next === backdrop) return;
@@ -604,6 +609,21 @@ export function RadarLayerMenu({
       sub: baseLayers[activeBaseLayer]?.name ?? ''
     }
   ];
+  // Temperatura: a 2 m o a 500 hPa (només al radar: el mapa de vent no la dibuixa).
+  const temperatureLevel = (
+    <div className="space-y-1.5">
+      <h3 id={ids.temperature} className="text-xs font-semibold text-slate-300">{t('cloudsTemperature', 'Temperatura')}</h3>
+      <Segmented
+        label={t('tempLevelLabel', 'Nivell de la temperatura')}
+        options={[
+          { value: false, label: t('tempLevelSurface', 'En superfície') },
+          { value: true, label: t('tempLevelUpper', 'En alçada · 500 hPa') }
+        ]}
+        value={overlays.temperatureUpper}
+        onChange={() => toggleOverlay('temperatureUpper')}
+      />
+    </div>
+  );
   // Isobares: pressió a nivell del mar o isohipses de 500 hPa (al radar i al vent).
   const isobarLevel = (
     <div className="space-y-1.5">
@@ -783,7 +803,7 @@ export function RadarLayerMenu({
               </section>
 
               {/* Opcions de la capa triada, sempre aquí */}
-              {(isHd || overlays.isobars) && (
+              {(isHd || backdrop === 'temperature' || overlays.isobars) && (
                 <section className="rounded-2xl bg-white/[0.035] border border-white/10 p-3 space-y-3">
                   {isHd && (
                     <div className="space-y-1.5">
@@ -836,6 +856,7 @@ export function RadarLayerMenu({
                       )}
                     </div>
                   )}
+                  {backdrop === 'temperature' && temperatureLevel}
                   {overlays.isobars && isobarLevel}
                 </section>
               )}

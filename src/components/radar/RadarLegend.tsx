@@ -1,11 +1,13 @@
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, CloudRain, Gauge, Snowflake, Thermometer, Wind, Zap } from 'lucide-react';
 import { useTranslation } from '../../i18n';
-import { RAIN_OVER_TEMP_LEGEND_COLORS, SURFACE_TEMP_LEGEND_TICKS, surfaceTempLegendGradient } from '../../utils/surfaceTemperature';
+import { RAIN_OVER_TEMP_LEGEND_COLORS, TEMP_LEGEND, surfaceTempLegendGradient } from '../../utils/surfaceTemperature';
 import { windLegendGradient } from '../../utils/windField';
 
-// Masses d'aire en superfície: la paleta absoluta de temperatures de l'app, contínua (utils/surfaceTemperature.ts).
+// Temperatura: la paleta absoluta de temperatures de l'app, contínua (utils/surfaceTemperature.ts); a 500 hPa, els
+// mateixos colors repartits de -45 a -5 °C.
 const SURFACE_TEMP_GRADIENT = surfaceTempLegendGradient();
+const UPPER_TEMP_GRADIENT = surfaceTempLegendGradient('upper');
 // Vent propi (PROVA): la paleta de velocitats del camp de colors (utils/windField.ts), de 0 a 120 km/h.
 const WIND_LEGEND_MAX = 120;
 const WIND_GRADIENT = windLegendGradient(WIND_LEGEND_MAX);
@@ -93,6 +95,8 @@ interface RadarLegendProps {
   /** Llegint una zona o una hora nova (ja amb el retard): «carregant…» en lloc del model i l'hora, que encara no es
    *  veuen al mapa (el de la temperatura és el que vindrà; el del vent, el de la capa d'abans). */
   surfaceTempLoading?: boolean;
+  /** La temperatura és la de 500 hPa, no la de 2 m. */
+  surfaceTempUpper?: boolean;
   /** Isobares actives: interval al zoom actual, hora del model que es veu (null mentre carrega) i estat. */
   showIsobars?: boolean;
   isobarStep?: number;
@@ -125,6 +129,7 @@ function IsobarSample() {
 export function RadarLegend({
   showPrecip, showLightning, palette = 'nexrad', showAirmass = false, airmassTime = null,
   showSurfaceTemp = false, surfaceTempModel = null, surfaceTempTime = null, surfaceTempState = 'off', surfaceTempLoading = false,
+  surfaceTempUpper = false,
   showIsobars = false, isobarStep = 4, isobarTime = null, isobarState = 'off', isobarUpper = false,
   showWind = false, windModel = null, windTime = null, windState = 'off', windLoading = false, windGusts = false
 }: RadarLegendProps) {
@@ -136,6 +141,9 @@ export function RadarLegend({
   const showScale = showPrecip || showLightning;
   const rainColors = palette === 'rainviewer' ? RAINVIEWER_LEGEND_COLORS
     : palette === 'overTemperature' ? RAIN_OVER_TEMP_LEGEND_COLORS : RAIN_LEGEND_COLORS;
+
+  const tempGradient = surfaceTempUpper ? UPPER_TEMP_GRADIENT : SURFACE_TEMP_GRADIENT;
+  const tempTicks = TEMP_LEGEND[surfaceTempUpper ? 'upper' : 'surface'].ticks;
 
   const toggle = () => setOpen((o) => !o);
 
@@ -150,7 +158,7 @@ export function RadarLegend({
         {showPrecip
           ? <Steps colors={rainColors.slice(1, 10)} className="w-8" />
           : showLightning || showSurfaceTemp || showAirmass || showWind
-            ? <span aria-hidden="true" className="w-8 h-1.5 rounded-sm" style={{ background: showLightning ? LIGHTNING_GRADIENT : showWind ? WIND_GRADIENT : showSurfaceTemp ? SURFACE_TEMP_GRADIENT : AIRMASS_GRADIENT }} />
+            ? <span aria-hidden="true" className="w-8 h-1.5 rounded-sm" style={{ background: showLightning ? LIGHTNING_GRADIENT : showWind ? WIND_GRADIENT : showSurfaceTemp ? tempGradient : AIRMASS_GRADIENT }} />
             : <IsobarSample />}
         {t('legendTitle', 'Llegenda')}
         <ChevronUp className="w-3 h-3" aria-hidden="true" />
@@ -221,21 +229,23 @@ export function RadarLegend({
         <div data-testid="surface-temp-legend" className={showScale ? 'mt-2 pt-1.5 border-t border-white/10' : ''}>
           <span className="flex items-center gap-1 whitespace-nowrap text-slate-200">
             <Thermometer className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
-            {t('legendSurfaceTemp', 'Temperatura a 2 m')}
+            {surfaceTempUpper ? t('legendUpperTemp', 'Temperatura a 500 hPa') : t('legendSurfaceTemp', 'Temperatura a 2 m')}
             {surfaceTempState === 'error'
               ? <span className="text-slate-400">· {t('legendSurfaceTempError', 'no disponible')}</span>
               : surfaceTempModel && surfaceTempTime && !surfaceTempLoading
                 ? <span className="text-slate-400">· {surfaceTempModel} · {surfaceTempTime}</span>
                 : <span className="text-slate-400">· {t('legendSurfaceTempLoading', 'carregant…')}</span>}
           </span>
-          <span aria-hidden="true" className="mt-1.5 block w-[150px] h-1.5 rounded-sm" style={{ background: SURFACE_TEMP_GRADIENT }} />
+          <span aria-hidden="true" className="mt-1.5 block w-[150px] h-1.5 rounded-sm" style={{ background: tempGradient }} />
           <span aria-hidden="true" className="mt-1 flex justify-between w-[150px] text-slate-400">
-            {SURFACE_TEMP_LEGEND_TICKS.map((c) => <span key={c}>{c}</span>)}
+            {tempTicks.map((c) => <span key={c}>{c}</span>)}
           </span>
-          {/* És el model sense les correccions de la pestanya Ara: un poble pot no
-              coincidir exactament amb el que diu la previsió. */}
+          {/* A 2 m, és el model sense les correccions de la pestanya Ara: un poble pot no coincidir exactament amb el que
+              diu la previsió. A 500 hPa, què s'hi busca: el nucli fred d'un embossament (o d'una DANA). */}
           <p className="mt-1.5 max-w-[14rem] whitespace-normal leading-snug text-slate-400">
-            {t('legendSurfaceTempHint', 'Previsió del model per a aquesta hora, no una mesura')}
+            {surfaceTempUpper
+              ? t('legendUpperTempHint', "Un nucli tancat de blau o lila és un embossament d'aire fred")
+              : t('legendSurfaceTempHint', 'Previsió del model per a aquesta hora, no una mesura')}
           </p>
           <p className="mt-1 max-w-[14rem] whitespace-normal leading-snug text-slate-300">{t('probeHint', 'Toca el mapa per veure el valor d\'un punt')}</p>
         </div>

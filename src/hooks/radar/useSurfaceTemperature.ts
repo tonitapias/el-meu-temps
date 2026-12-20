@@ -1,8 +1,10 @@
 // src/hooks/radar/useSurfaceTemperature.ts
-// Capa «Masses d'aire en superfície»: temperatura a 2 m del model, sota les línies de costa i el radar (al lloc
-// de l'Airmass). Dues capes per hora: el global (ECMWF) a sota i, si el lloc consultat en té, l'HD de l'app a
-// sobre. L'hora és la del model més propera al fotograma que es veu. En canviar d'hora, la nova es carrega
-// amagada i només substitueix l'anterior quan ja és a punt: el mapa no es queda mai en blanc.
+// Capa «Temperatura»: temperatura a 2 m del model, sota les línies de costa i el radar (al lloc de l'Airmass). Dues
+// capes per hora: el global (ECMWF) a sota i, si el lloc consultat en té, l'HD de l'app a sobre. L'hora és la del
+// model més propera al fotograma que es veu. En canviar d'hora, la nova es carrega amagada i només substitueix
+// l'anterior quan ja és a punt: el mapa no es queda mai en blanc. «En alçada», la de 500 hPa: només l'ECMWF de 0,25°
+// (TempLevel, a utils/surfaceTemperature.ts), amb la seva paleta. En canviar de nivell, en canvi, el d'abans s'amaga
+// de seguida: dos nivells no es barregen mai.
 // La biblioteca d'Open-Meteo (lector .om en WebAssembly + workers) es baixa només el primer cop que s'activa.
 import { useCallback, useEffect, useMemo, useRef, useState, MutableRefObject } from 'react';
 import type { Map, MapSourceDataEvent } from 'mapbox-gl';
@@ -10,13 +12,15 @@ import { Z_LAYERS } from '../../utils/radarPhysics';
 import { loadSpatialLatest as loadLatest } from './spatialLatest';
 import {
   SURFACE_TEMP_OPACITY,
+  TEMP_LEVEL_VARIABLE,
   nearestValidTime,
   spatialFileUrl,
   surfaceTempColorScale,
   surfaceTempModelsFor,
   surfaceTempTiersFor,
   type SpatialLatest,
-  type SurfaceTempModel
+  type SurfaceTempModel,
+  type TempLevel
 } from '../../utils/surfaceTemperature';
 import { sampleTemperature, type MapProbeSample, type TempLayerRef } from '../../utils/mapProbe';
 
@@ -30,9 +34,15 @@ const loadLib = () => {
     libPromise = import('./openMeteoLayerLib').then((om) => {
       const adapter = om.addMapboxProtocolSupport();
       const scale = surfaceTempColorScale();
+      // La biblioteca busca primer l'escala pel nom exacte de la variable: la de 500 hPa té la seva.
       adapter.addProtocol('om', om.omProtocol as unknown as Parameters<OmAdapter['addProtocol']>[1], {
         ...om.appOmProtocolSettings,
-        colorScales: { ...om.appOmProtocolSettings.colorScales, temperature_2m: scale, temperature: scale }
+        colorScales: {
+          ...om.appOmProtocolSettings.colorScales,
+          temperature_2m: scale,
+          temperature: scale,
+          [TEMP_LEVEL_VARIABLE.upper]: surfaceTempColorScale('upper')
+        }
       });
       return { om, adapter };
     });
@@ -43,8 +53,11 @@ const loadLib = () => {
 
 type Tier = 'global' | 'hd';
 const LAYER_PREFIX = 'sfc-temp-';
-// La zona llegida forma part de l'identificador: una capa només té dades de la zona que es veia quan es va crear.
-const layerIdOf = (tier: Tier, domain: string, valid: string, area: number) => `${LAYER_PREFIX}${tier}-${domain}-${valid}-a${area}`;
+// La zona llegida forma part de l'identificador: una capa només té dades de la zona que es veia quan es va crear. El
+// nivell, també: el mateix fitxer de l'ECMWF porta la de 2 m i la de 500 hPa.
+const layerSuffixOf = (level: TempLevel, area: number) => `-${level}-a${area}`;
+const layerIdOf = (tier: Tier, level: TempLevel, domain: string, valid: string, area: number) =>
+  `${LAYER_PREFIX}${tier}-${domain}-${valid}${layerSuffixOf(level, area)}`;
 
 type Bounds = [west: number, south: number, east: number, north: number];
 // Marge al voltant de la vista que també es llegeix: un desplaçament petit no obliga a tornar a llegir.
@@ -89,14 +102,17 @@ interface Params {
   lon: number;
   /** Fotograma del radar que es veu (segons); null abans de tenir-ne: llavors, ara. */
   frameTimestamp: number | null;
+  /** A 2 m («surface») o a 500 hPa («upper»). */
+  level?: TempLevel;
 }
 
-export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled, lat, lon, frameTimestamp }: Params): SurfaceTempLayer {
+export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled, lat, lon, frameTimestamp, level = 'surface' }: Params): SurfaceTempLayer {
   // Estat de la capa mentre és activa (amb la capa apagada, sempre OFF_STATUS).
   const [status, setStatus] = useState<SurfaceTempStatus>({ state: 'loading', label: null, validSec: null });
   const [libReady, setLibReady] = useState(false);
-  // Hores de cada model, per domini (null: no s'han pogut llegir).
-  const [latest, setLatest] = useState<Record<string, SpatialLatest | null> | null>(null);
+  // Hores de cada model, per domini (null: no s'han pogut llegir), i de quins models són (la clau de models): en
+  // canviar de nivell o de lloc, fins que arriben les dels models nous, les capes que es veuen no es toquen.
+  const [latest, setLatest] = useState<{ key: string; byDomain: Record<string, SpatialLatest | null> } | null>(null);
   const [viewVersion, setViewVersion] = useState(0);
   // Zona que llegeix la biblioteca (vista + marge) i el seu número: canvia quan la vista en surt.
   const readRef = useRef<{ bounds: Bounds; area: number } | null>(null);
@@ -112,7 +128,7 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
   // d'un punt (sampleAt) de les dades que ja pinten els colors.
   const layerMetaRef = useRef<globalThis.Map<string, TempLayerRef>>(new globalThis.Map());
 
-  const models = surfaceTempModelsKey(lat, lon);
+  const models = surfaceTempModelsKey(lat, lon, level);
 
   // Mapa nou (pèrdua de context WebGL): les capes ja no hi són.
   useEffect(() => {
@@ -127,8 +143,10 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
     if (!enabled) return;
     let cancelled = false;
     const { global, coarse, hd } = models.value;
-    // El global fi és imprescindible; sense el gruixut o l'HD, es dibuixa el que hi hagi.
-    const optional = [coarse, hd].filter((m): m is SurfaceTempModel => m !== null);
+    // El global fi és imprescindible; sense el gruixut o l'HD, es dibuixa el que hi hagi. A 500 hPa, el global és el
+    // gruixut: només se'n demanen les hores una vegada.
+    const optional = [coarse, hd].filter((m): m is SurfaceTempModel => m !== null && m.domain !== global.domain);
+    const key = models.key;
     Promise.all([
       loadLib(),
       loadLatest(global.domain),
@@ -138,7 +156,10 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
         if (cancelled) return;
         libRef.current = lib;
         setLibReady(true);
-        setLatest(Object.fromEntries([[global.domain, globalLatest], ...optional.map((m, i) => [m.domain, optionalLatest[i]])]));
+        setLatest({
+          key,
+          byDomain: Object.fromEntries([[global.domain, globalLatest], ...optional.map((m, i) => [m.domain, optionalLatest[i]])])
+        });
       })
       .catch((e) => {
         console.warn('[Temperatura superfície] No s\'ha pogut carregar:', e);
@@ -197,11 +218,14 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
     }
     const readArea = readRef.current?.area;
     const b = map?.getBounds();
-    if (!map || !lib || !latest || !b || readArea === undefined || !styleReadyRef.current || !map.getLayer(Z_LAYERS.PIS_4B_OUTLINES)) return;
+    // Amb les hores d'uns altres models (just després de canviar de nivell), encara no: les capes d'ara fan de pont.
+    if (!map || !lib || !latest || latest.key !== models.key || !b || readArea === undefined || !styleReadyRef.current || !map.getLayer(Z_LAYERS.PIS_4B_OUTLINES)) return;
 
     const atSec = frameTimestamp ?? Date.now() / 1000;
     const tiers = surfaceTempTiersFor(models.value, [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
-    const metaOf = (model: SurfaceTempModel | null) => (model ? latest[model.domain] ?? null : null);
+    const metaOf = (model: SurfaceTempModel | null) => (model ? latest.byDomain[model.domain] ?? null : null);
+    const variable = TEMP_LEVEL_VARIABLE[level];
+    const layerSuffix = layerSuffixOf(level, readArea);
     const hdCoversView = tiers.hd !== null && metaOf(tiers.hd) !== null && viewInsideDomain(lib.om, tiers.hd.domain, map);
 
     // Què toca veure a cada nivell (null: res).
@@ -211,7 +235,7 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
       if (!model || !meta) return;
       const valid = nearestValidTime(meta.valid_times, atSec);
       if (!valid) return;
-      wanted[tier] = { model, layerId: layerIdOf(tier, model.domain, valid, readArea), url: spatialFileUrl(model.domain, meta.reference_time, valid), valid };
+      wanted[tier] = { model, layerId: layerIdOf(tier, level, model.domain, valid, readArea), url: spatialFileUrl(model.domain, meta.reference_time, valid), valid };
     };
     pick('hd', tiers.hd);
     if (!hdCoversView || !wanted.hd) {
@@ -232,8 +256,8 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
 
     // Un nivell que ja no cal (l'HD de lluny, el global quan l'HD cobreix la vista) s'amaga quan l'altre ja és a
     // punt: mentrestant fa de pont i el mapa no es queda en blanc.
-    // Fora les capes que ja no serveixen: les d'una zona llegida anterior (només tenen dades d'allà) i, de la resta,
-    // les més velles. Mai la que es veu ni la que es vol.
+    // Fora les capes que ja no serveixen: les d'una zona llegida anterior (només tenen dades d'allà) o de l'altre nivell
+    // i, de la resta, les més velles. Mai la que es veu ni la que es vol.
     const prune = (tier: Tier) => {
       const live = liveRef.current[tier];
       const keep = (id: string) => id === shownRef.current[tier] || id === wanted[tier]?.layerId;
@@ -241,9 +265,8 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
         removeLayer(live[idx]);
         live.splice(idx, 1);
       };
-      const currentArea = `-a${readArea}`;
       for (let i = live.length - 1; i >= 0; i--) {
-        if (!keep(live[i]) && !live[i].endsWith(currentArea)) drop(i);
+        if (!keep(live[i]) && !live[i].endsWith(layerSuffix)) drop(i);
       }
       while (live.length > MAX_LIVE_PER_TIER) {
         const idx = live.findIndex((id) => !keep(id));
@@ -283,14 +306,24 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
       setStatus({ state: ready ? 'ready' : 'loading', label: top.model.label, validSec: Date.parse(top.valid) / 1000 });
     };
 
+    // Canvi de nivell: el que es veia de l'altre s'amaga de seguida, sense fer de pont. Un pont barrejaria colors de
+    // dos nivells (l'HD de 2 m damunt la de 500 hPa, on el mateix color vol dir 30 graus menys) amb la llegenda del
+    // nou. El nivell nou surt a mesura que arriba, com en encendre la capa.
+    (['global', 'hd'] as Tier[]).forEach((tier) => {
+      const shown = shownRef.current[tier];
+      if (!shown || layerMetaRef.current.get(shown)?.level === level) return;
+      if (map.getLayer(shown)) map.setPaintProperty(shown, 'raster-opacity', 0.000001);
+      shownRef.current[tier] = null;
+    });
+
     (['global', 'hd'] as Tier[]).forEach((tier) => {
       const w = wanted[tier];
       if (!w) return;
       if (!map.getLayer(w.layerId)) {
         try {
-          const omUrl = `om://${w.url}?variable=temperature_2m`;
+          const omUrl = `om://${w.url}?variable=${variable}`;
           map.addSource(sourceIdOf(w.layerId), lib.adapter.createRasterSource(omUrl, { tileSize: 512 }) as unknown as Parameters<Map['addSource']>[1]);
-          layerMetaRef.current.set(w.layerId, { omUrl, label: w.model.label, validSec: Date.parse(w.valid) / 1000 });
+          layerMetaRef.current.set(w.layerId, { omUrl, label: w.model.label, validSec: Date.parse(w.valid) / 1000, level });
           // L'HD just sota les línies de costa; el global, sota la primera capa HD que hi hagi.
           const firstHd = tier === 'global' ? liveRef.current.hd.find((id) => map.getLayer(id)) : undefined;
           map.addLayer({
@@ -328,7 +361,7 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
       map.off('sourcedata', onData);
       map.off('idle', onIdle);
     };
-  }, [enabled, latest, libReady, frameTimestamp, viewVersion, webglKey, models.value, mapRef, styleReadyRef]);
+  }, [enabled, latest, libReady, frameTimestamp, viewVersion, webglKey, models.key, models.value, level, mapRef, styleReadyRef]);
 
   // El valor d'un punt: de les dades que la biblioteca ja té per pintar la capa que es veu (0,1 ms, sense baixar res).
   const sampleAt = useCallback(async (pLat: number, pLon: number): Promise<MapProbeSample> => {
@@ -347,13 +380,14 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
 
 const OFF_STATUS: SurfaceTempStatus = { state: 'off', label: null, validSec: null };
 
-// Models per al lloc consultat, amb una clau estable perquè els efectes no es tornin a executar a cada render.
+// Models per al lloc consultat i el nivell, amb una clau estable perquè els efectes no es tornin a executar a cada
+// render.
 const modelsCache = new globalThis.Map<string, ReturnType<typeof surfaceTempModelsFor>>();
-function surfaceTempModelsKey(lat: number, lon: number) {
-  const key = `${lat.toFixed(3)},${lon.toFixed(3)}`;
+function surfaceTempModelsKey(lat: number, lon: number, level: TempLevel) {
+  const key = `${level}|${lat.toFixed(3)},${lon.toFixed(3)}`;
   let value = modelsCache.get(key);
   if (!value) {
-    value = surfaceTempModelsFor(lat, lon);
+    value = surfaceTempModelsFor(lat, lon, level);
     modelsCache.set(key, value);
   }
   return { key, value };

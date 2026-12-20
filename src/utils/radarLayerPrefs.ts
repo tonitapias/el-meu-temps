@@ -30,6 +30,7 @@ export const DEFAULT_OVERLAYS: Overlays = {
   hdColour: false,
   airmass: false,
   airmassSurface: false,
+  temperatureUpper: false,
   isobars: false,
   isobarsUpper: false
 };
@@ -43,6 +44,8 @@ interface SavedRadarLayers {
   hdColour: boolean;
   // Masses d'aire «En superfície» (temperatura a 2 m) en lloc d'«En alçada».
   airmassSurface: boolean;
+  // Temperatura «En alçada» (500 hPa) en lloc de la de 2 m.
+  temperatureUpper: boolean;
   precip: boolean;
   lightning: boolean;
   night: boolean;
@@ -56,7 +59,7 @@ interface SavedRadarLayers {
 
 const SAVED_BASES: readonly SavedBase[] = ['dark', 'light', 'relief', 'sat_optic'];
 const CLOUD_CHOICES: readonly CloudChoice[] = ['none', 'global', 'hd', 'airmass'];
-const FLAGS = ['hdColour', 'airmassSurface', 'precip', 'lightning', 'night', 'labels', 'nasaFires', 'nasaReal', 'isobars', 'isobarsUpper'] as const;
+const FLAGS = ['hdColour', 'airmassSurface', 'temperatureUpper', 'precip', 'lightning', 'night', 'labels', 'nasaFires', 'nasaReal', 'isobars', 'isobarsUpper'] as const;
 
 const readSaved = (): Partial<SavedRadarLayers> => {
   const raw = readStorage(RADAR_LAYERS_KEY);
@@ -106,6 +109,7 @@ export function saveRadarLayers(base: BaseLayerType, overlays: Overlays): void {
     clouds: source === 'none' || source === 'global' || source === 'airmass' ? source : 'hd',
     hdColour: overlays.hdColour,
     airmassSurface: overlays.airmassSurface,
+    temperatureUpper: overlays.temperatureUpper,
     precip: overlays.precip,
     lightning: overlays.lightning,
     night: overlays.night,

@@ -5,9 +5,11 @@ import { getCardinalLabel } from './astronomyMath';
 import { formatTemp, type WeatherUnit } from './formatters';
 import { sampleSpeed, sampleWind, type SpeedGrid, type WindGrid } from './windField';
 import type { Language } from '../translations';
+import type { TempLevel } from './surfaceTemperature';
 
 export type MapProbeValue =
-  | { kind: 'temperature'; celsius: number; label: string; validSec: number }
+  // level: a 2 m (sense, o 'surface') o a 500 hPa ('upper').
+  | { kind: 'temperature'; celsius: number; label: string; validSec: number; level?: TempLevel }
   | { kind: 'wind'; kmh: number; fromDeg: number | null; gust: boolean; label: string; validSec: number };
 
 export type MapProbeKind = MapProbeValue['kind'];
@@ -21,8 +23,8 @@ export type MapProbeSample = MapProbeValue | null | undefined;
 /** D'on ve el vent (graus, 0 = nord, 90 = est) a partir de u (cap a l'est) i v (cap al nord). */
 export const windFromDeg = (u: number, v: number): number => ((Math.atan2(-u, -v) * 180) / Math.PI + 360) % 360;
 
-/** Una capa de temperatura que es veu: el seu fitxer (amb la variable), el model i l'hora. */
-export interface TempLayerRef { omUrl: string; label: string; validSec: number }
+/** Una capa de temperatura que es veu: el seu fitxer (amb la variable), el model, l'hora i el nivell. */
+export interface TempLayerRef { omUrl: string; label: string; validSec: number; level?: TempLevel }
 
 /**
  * Temperatura en un punt: de la primera capa (de dalt a baix: l'HD, el global) que hi té dada. `read` és el
@@ -39,7 +41,9 @@ export async function sampleTemperature(
   for (const layer of layers) {
     try {
       const { value } = await read(layer.omUrl);
-      if (Number.isFinite(value)) return { kind: 'temperature', celsius: value, label: layer.label, validSec: layer.validSec };
+      if (Number.isFinite(value)) {
+        return { kind: 'temperature', celsius: value, label: layer.label, validSec: layer.validSec, ...(layer.level === 'upper' ? { level: 'upper' as const } : {}) };
+      }
     } catch {
       // Encara sense dades d'aquesta capa (acaba d'arribar): la de sota.
     }
@@ -75,11 +79,13 @@ export const probeMainText = (value: MapProbeValue, unit: WeatherUnit): string =
   value.kind === 'temperature' ? `${formatTemp(value.celsius, unit)}°` : `${Math.round(value.kmh)} km/h`;
 
 /**
- * La línia de sota: de quin model i de quina hora és (com a la llegenda) i, del vent, d'on ve i si és la ratxa.
- * «AROME HD · 20:00», «NO · AROME · 20:00», «Ratxa · NO · ARPEGE · 20:00».
+ * La línia de sota: de quin model i de quina hora és (com a la llegenda) i, del vent, d'on ve i si és la ratxa; de la
+ * temperatura en alçada, el nivell. «AROME HD · 20:00», «500 hPa · ECMWF · 21:00», «NO · AROME · 20:00»,
+ * «Ratxa · NO · ARPEGE · 20:00».
  */
 export const probeSubText = (value: MapProbeValue, time: string, lang: Language, gustWord: string): string => {
   const parts: string[] = [];
+  if (value.kind === 'temperature' && value.level === 'upper') parts.push('500 hPa');
   if (value.kind === 'wind') {
     if (value.gust) parts.push(gustWord);
     if (value.fromDeg !== null) parts.push(getCardinalLabel(value.fromDeg, lang));

@@ -97,4 +97,15 @@ describe('RadarLegend — temperatura', () => {
     expect(legend).toHaveTextContent('Temperatura a 2 m· carregant…');
     expect(legend).not.toHaveTextContent('AROME HD');
   });
+
+  it("a 500 hPa: el nivell, l'escala de -45 a -5 i què s'hi busca", () => {
+    render(<RadarLegend showPrecip={false} showLightning={false} showSurfaceTemp surfaceTempUpper surfaceTempModel="ECMWF" surfaceTempTime="21:00" surfaceTempState="ready" />);
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+    const legend = screen.getByTestId('surface-temp-legend');
+    expect(legend).toHaveTextContent('Temperatura a 500 hPa· ECMWF · 21:00');
+    expect(legend).toHaveTextContent('-45-35-25-15-5');
+    expect(legend).toHaveTextContent("Un nucli tancat de blau o lila és un embossament d'aire fred");
+    expect(legend).not.toHaveTextContent('2 m');
+    expect(legend).not.toHaveTextContent('no una mesura');
+  });
 });

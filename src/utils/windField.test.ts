@@ -124,8 +124,8 @@ describe('windViewOverlays', () => {
   it('treu el que quedaria sota el vent (pluja, llamps, núvols, masses d\'aire, foto NASA, nit, focs) i deixa isobares, noms i relleu', () => {
     const all = {
       precip: true, satIR: true, hdGoes: true, hdMeteosat: true, hdHimawari: true, night: true, labels: true, nasaReal: true,
-      nasaFires: true, terrain3D: true, lightning: true, hdColour: true, airmass: true, airmassSurface: true, isobars: true,
-      isobarsUpper: true
+      nasaFires: true, terrain3D: true, lightning: true, hdColour: true, airmass: true, airmassSurface: true,
+      temperatureUpper: true, isobars: true, isobarsUpper: true
     } as Overlays;
     const wind = windViewOverlays(all);
     expect(wind).toMatchObject({ precip: false, lightning: false, satIR: false, hdGoes: false, hdMeteosat: false, hdHimawari: false, airmass: false, nasaReal: false, night: false, nasaFires: false });
