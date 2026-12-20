@@ -1,5 +1,5 @@
 // src/hooks/radar/useColdCores.ts
-// Nuclis freds damunt de la Temperatura «En alçada»: a cada embossament d'aire fred, la temperatura del centre a
+// Nuclis freds damunt de la Temperatura a 500 hPa: a cada embossament d'aire fred, la temperatura del centre a
 // 500 hPa («-31°»), a la mateixa hora del model que els colors (utils/coldCores.ts).
 //
 // Com les isobares (useIsobars): es llegeix del fitxer .om de l'ECMWF la zona que es veu, amb marge (els blocs ja

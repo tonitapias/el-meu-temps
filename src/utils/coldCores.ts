@@ -1,6 +1,6 @@
 // src/utils/coldCores.ts
 // Nuclis freds de la temperatura a 500 hPa: el centre de cada embossament d'aire fred, amb la temperatura més freda
-// del voltant («-31°»), damunt de la capa Temperatura «En alçada». Es busquen com les baixes de les isobares
+// del voltant («-31°»), damunt de la capa Temperatura a 500 hPa. Es busquen com les baixes de les isobares
 // (findCentres, utils/isobars.ts), però només els mínims i amb una fondària en graus:
 // - aïllament: fins on el nucli és el punt més fred del voltant; decideix des de quin zoom surt el número, com les
 //   lletres de les isobares (de lluny, només els embossaments grans);

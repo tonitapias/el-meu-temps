@@ -556,7 +556,7 @@ export function RadarLayerMenu({
   const weatherItems: TileItem[] = [
     { key: 'precip', icon: CloudRain, label: t('layerRain', 'Pluja'), sub: t('layerRainSub', 'Radar'), desc: t('layerRainDesc', 'On plou o neva ara, segons el radar'), accent: 'cyan' },
     { key: 'lightning', icon: Zap, label: t('layerLightningShort', 'Llamps'), sub: t('layerLightningSub', 'En directe'), desc: t('layerLightningDesc', 'Descàrregues dels darrers minuts'), accent: 'amber' },
-    { key: 'isobars', icon: Gauge, label: t('layerIsobarsShort', 'Isobares'), sub: t('layerIsobarsSub', 'Pressió'), desc: t('layerIsobarsDesc', "Pressió de l'ECMWF, a nivell del mar o en alçada (500 hPa): més línies com més t'hi acostes"), accent: 'indigo' }
+    { key: 'isobars', icon: Gauge, label: t('layerIsobarsShort', 'Isobares'), sub: t('layerIsobarsSub', 'Pressió'), desc: t('layerIsobarsDesc', "La pressió a nivell del mar (isobares) o l'alçada del nivell de 500 hPa (isohipses), de l'ECMWF: més línies com més t'hi acostes"), accent: 'indigo' }
   ];
   const detailItems: TileItem[] = [
     { key: 'night', icon: Moon, label: t('layerNightShort', 'Nit'), sub: t('layerNightSub', 'Ombra de la nit'), desc: t('layerNightDesc', 'Enfosqueix on ja és de nit'), accent: 'indigo' },
@@ -643,11 +643,11 @@ export function RadarLayerMenu({
     <div className="space-y-1.5">
       <h3 id={ids.isobars} className="text-xs font-semibold text-slate-300">{t('layerIsobarsShort', 'Isobares')}</h3>
       <Segmented
-        label={t('isobarLevelLabel', 'Nivell de les isobares')}
+        label={t('isobarLevelLabel', 'Nivell de pressió')}
         accent="indigo"
         options={[
           { value: false, label: t('isobarLevelSurface', 'En superfície') },
-          { value: true, label: t('isobarLevelUpper', 'En alçada · 500 hPa') }
+          { value: true, label: t('isobarLevelUpper', 'Isohipses · 500 hPa') }
         ]}
         value={overlays.isobarsUpper}
         onChange={() => toggleOverlay('isobarsUpper')}

@@ -66,8 +66,8 @@ export interface Overlays {
   // Isobares: pressió a nivell del mar de l'ECMWF (hooks/radar/useIsobars.ts),
   // per sobre del radar i sota els llamps i els noms.
   isobars: boolean;
-  // Dins de les Isobares, «En alçada»: isohipses de 500 hPa (alçada del nivell
-  // de 500 hPa, en decàmetres) en lloc de la pressió a nivell del mar.
+  // Dins de les Isobares, «Isohipses · 500 hPa»: l'alçada del nivell de
+  // 500 hPa, en decàmetres, en lloc de la pressió a nivell del mar.
   isobarsUpper: boolean;
 }
 

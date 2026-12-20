@@ -55,7 +55,7 @@ interface SavedRadarLayers {
   nasaFires: boolean;
   nasaReal: boolean;
   isobars: boolean;
-  // Isobares «En alçada» (isohipses de 500 hPa) en lloc d'«En superfície».
+  // Isohipses de 500 hPa en lloc de les isobares de superfície.
   isobarsUpper: boolean;
 }
 
