@@ -1,8 +1,20 @@
 # Registre de canvis
 
-Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.85.0...v3.86.0](https://github.com/tonitapias/meteoai/compare/v3.85.0...v3.86.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
+Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.86.0...v3.87.0](https://github.com/tonitapias/meteoai/compare/v3.86.0...v3.87.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
 
 Les seccions «Millores publicades entre la vX i la vY» recullen el que es va publicar sense canviar de versió. Les de la v3.26.0 i la v3.9.9, al final, són les notes de les primeres *releases*, tal com es van escriure.
+
+## ✈️ Novetats de la v3.87.0: el corrent en jet, al mapa de vent
+
+- **Un tercer mode.** El selector del mapa de vent és ara **Vent · Ratxes · Jet**. El jet és el vent a 250 hPa, uns 10.500 m amunt, de l'ECMWF, cada 3 hores i fins a 6 dies, amb la barra de previsió: per on passen les borrasques i les DANA, i cap on es mouen. Colors i partícules són el jet; les partícules van més a poc a poc perquè es vegi el dibuix del corrent.
+- **Una paleta pròpia.** Els colors de l'app, de 100 km/h en amunt: fosc per sota (allà no hi ha jet), blau i cian fins a 150, verd i groc fins a 200, taronja i vermell fins a 250 i fúcsia fins al rosa pàl·lid més amunt.
+- **De lluny.** En triar-lo, la càmera s'allunya fins al zoom 3, i el mapa de vent s'hi obre si el tenies triat.
+- **La llegenda i el valor d'un punt.** La llegenda diu «Corrent en jet a 250 hPa», amb l'escala de 50 a 350 km/h i com es llegeix (on fa una corba cap a l'equador hi ha un tàlveg, i on es trenca s'hi pot despenjar una DANA); un toc al mapa en dona el valor: «213 km/h · 250 hPa · NNO · ECMWF · 19:00». Amb les isohipses de 500 hPa enceses, es veu el tàlveg sota el corrent.
+- Es desa amb el vent i les ratxes. Als quatre idiomes.
+
+## 🛠️ Millores publicades entre la v3.86.0 i la v3.87.0
+
+- **Les isohipses de 500 hPa ja no es diuen isobares al menú.** A 500 hPa la pressió és la mateixa a tot arreu: les línies són l'alçada del nivell. L'opció de les isobares es diu ara **Isohipses · 500 hPa**, i la descripció de la capa distingeix la pressió a nivell del mar (isobares) de l'alçada del nivell de 500 hPa (isohipses).
 
 ## 🌡️ Novetats de la v3.86.0: la temperatura a 850 hPa, amb les isotermes de la neu i la calor
 
