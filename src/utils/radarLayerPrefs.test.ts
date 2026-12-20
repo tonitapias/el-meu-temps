@@ -49,6 +49,16 @@ describe('radarLayerPrefs', () => {
     expect([o.airmass, o.airmassSurface]).toEqual([true, true]);
   });
 
+  it('el nivell de la temperatura (500 hPa) es recorda, i per defecte és la de 2 m', () => {
+    saveRadarLayers('sat_optic', { ...DEFAULT_OVERLAYS, satIR: false, airmass: true, airmassSurface: true });
+    expect(loadRadarLayers(...BCN).overlays.temperatureUpper).toBe(false);
+    saveRadarLayers('sat_optic', { ...DEFAULT_OVERLAYS, satIR: false, airmass: true, airmassSurface: true, temperatureUpper: true });
+    const o = loadRadarLayers(...BCN).overlays;
+    expect([o.airmass, o.airmassSurface, o.temperatureUpper]).toEqual([true, true, true]);
+    // El nivell no és una capa més: no suma al botó.
+    expect(countActiveLayers(o)).toBe(countActiveLayers({ ...o, temperatureUpper: false }));
+  });
+
   it('les isobares es recorden', () => {
     saveRadarLayers('dark', { ...DEFAULT_OVERLAYS, isobars: true });
     expect(loadRadarLayers(...BCN).overlays.isobars).toBe(true);

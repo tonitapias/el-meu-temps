@@ -44,6 +44,7 @@ import { useSurfaceTemperature } from '../hooks/radar/useSurfaceTemperature';
 import { useIsobars } from '../hooks/radar/useIsobars';
 import { useWindField, useWindTimeline } from '../hooks/radar/useWindField';
 import { isobarThemeFor } from '../utils/isobars';
+import type { TempLevel } from '../utils/surfaceTemperature';
 import { windViewOverlays } from '../utils/windField';
 import type { MapProbeKind, MapProbeValue } from '../utils/mapProbe';
 import { MapProbe } from './radar/MapProbe';
@@ -262,8 +263,9 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     setAirmassTime(target ? formatTime(target.slot) : null);
   }, [mapOverlays.airmass, currentFrameTimestamp, airmassTimelineVersion, airmassSource, airmassTimelineRef, formatTime]);
 
-  // Masses d'aire en superfície: temperatura a 2 m del model, a l'hora del fotograma que es veu.
+  // Temperatura del model, a l'hora del fotograma que es veu: a 2 m o, «En alçada», a 500 hPa.
   const showSurfaceTemp = mapOverlays.airmass && mapOverlays.airmassSurface;
+  const tempLevel: TempLevel = mapOverlays.temperatureUpper ? 'upper' : 'surface';
   // Amb la temperatura en superfície, el radar de LibreWXR es pinta amb la rampa de sobre la temperatura
   // (useRadarAnimation); RainViewer no la pot servir i hi continua amb la seva paleta.
   const radarPalette = radarData && /rainviewer\.com/i.test(radarData.host) ? 'rainviewer'
@@ -275,7 +277,8 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     enabled: showSurfaceTemp,
     lat,
     lon,
-    frameTimestamp: currentFrameTimestamp
+    frameTimestamp: currentFrameTimestamp,
+    level: tempLevel
   });
   // Barra de previsió del mapa de vent: l'hora triada i la reproducció van lligades a quan s'ha obert (en tornar-hi,
   // es comença de nou per ara, aturat).
@@ -373,7 +376,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   const probeSampler = probeKind === 'wind' ? wind.sampleAt : surfaceTemp.sampleAt;
   const probeTick = probeKind === 'wind'
     ? `${wind.state}|${wind.label}|${wind.validSec}|${windColors}`
-    : `${surfaceTemp.state}|${surfaceTemp.label}|${surfaceTemp.validSec}`;
+    : `${surfaceTemp.state}|${surfaceTemp.label}|${surfaceTemp.validSec}|${tempLevel}`;
   const probePointKey = probe && probeKind ? `${probeKind}|${probe.lng}|${probe.lat}` : null;
   const [probeValue, setProbeValue] = useState<{ pointKey: string; value: MapProbeValue | null } | null>(null);
   useEffect(() => {
@@ -589,6 +592,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
           surfaceTempTime={surfaceTemp.validSec !== null ? formatTime(surfaceTemp.validSec) : null}
           surfaceTempState={surfaceTemp.state}
           surfaceTempLoading={surfaceTempLoading}
+          surfaceTempUpper={tempLevel === 'upper'}
           showIsobars={mapOverlays.isobars}
           isobarStep={isobars.step}
           isobarUpper={isobars.level === 'upper'}
@@ -622,7 +626,9 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
         detail={windLoading
           // El vent: l'hora que es llegeix (el model surt quan ja hi és); la temperatura: el model i l'hora que vindran.
           ? (windAtSec !== undefined ? `${forecastDayLabel(windAtSec, windOpenedAtSec, lang, t('today'), t('tomorrow'))} · ${formatTime(windAtSec)}` : null)
-          : surfaceTemp.label && surfaceTemp.validSec !== null ? `${surfaceTemp.label} · ${formatTime(surfaceTemp.validSec)}` : null}
+          : surfaceTemp.label && surfaceTemp.validSec !== null
+            ? `${tempLevel === 'upper' ? '500 hPa · ' : ''}${surfaceTemp.label} · ${formatTime(surfaceTemp.validSec)}`
+            : null}
       />
 
       {probeKind && probe && (

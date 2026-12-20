@@ -64,7 +64,7 @@ export function MapProbe({ mapRef, webglKey, point, value, formatTime, onRemove 
 
   const main = value ? probeMainText(value, unit) : null;
   const sub = value ? probeSubText(value, formatTime(value.validSec), lang, t('probeGust', 'Ratxa')) : null;
-  const swatch = value ? rgb(value.kind === 'temperature' ? surfaceTempRgb(value.celsius) : windRgb(value.kmh)) : null;
+  const swatch = value ? rgb(value.kind === 'temperature' ? surfaceTempRgb(value.celsius, value.level) : windRgb(value.kmh)) : null;
   const text = value === null ? t('probeNoData', 'Sense dades')
     : value === undefined ? t('probeLoading', 'Carregant…')
       : `${main} · ${sub}`;

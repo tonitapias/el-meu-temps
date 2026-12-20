@@ -1,5 +1,6 @@
 // src/utils/surfaceTemperature.ts
-// Masses d'aire en superfície: la temperatura a 2 m dels models, dibuixada al mapa del radar. Les dades són els
+// Capa «Temperatura»: la temperatura a 2 m dels models (o la de 500 hPa, vegeu TempLevel), dibuixada al mapa del
+// radar. Les dades són els
 // fitxers .om que Open-Meteo publica al seu dipòsit obert d'AWS (sense quota de l'API, CORS obert). Aquí hi ha
 // només la part pura: quin model, quin fitxer, quina hora i quins colors. La capa és a
 // hooks/radar/useSurfaceTemperature.ts, i la biblioteca que llegeix els fitxers es baixa només en activar-la.
@@ -49,8 +50,23 @@ export interface SurfaceTempModels {
   hd: SurfaceTempModel | null;
 }
 
+/*
+ * Nivell de la capa: la temperatura a 2 m («En superfície») o la de 500 hPa («En alçada», uns 5.500 m), on es veuen
+ * els embossaments d'aire fred. La de 500 hPa només la té l'ECMWF de 0,25°: ni el de 9 km ni els HD de l'app tenen
+ * nivells de pressió al dipòsit, i a aquesta alçada el camp és tan suau que 25 km n'hi ha prou. És al mateix fitxer
+ * que les isohipses de 500 hPa (utils/isobars.ts).
+ */
+export type TempLevel = 'surface' | 'upper';
+export const TEMP_LEVEL_VARIABLE: Record<TempLevel, string> = {
+  surface: 'temperature_2m',
+  upper: 'temperature_500hPa'
+};
+
 /** Models de la capa per al lloc consultat: els globals sempre, i l'HD de l'app si n'hi ha i se sap llegir. */
-export const surfaceTempModelsFor = (lat: number, lon: number): SurfaceTempModels => {
+export const surfaceTempModelsFor = (lat: number, lon: number, level: TempLevel = 'surface'): SurfaceTempModels => {
+  if (level === 'upper') {
+    return { global: COARSE_GLOBAL_SURFACE_TEMP_MODEL, coarse: COARSE_GLOBAL_SURFACE_TEMP_MODEL, hd: null };
+  }
   const regional = selectRegionalModel(lat, lon);
   const domain = regional ? HD_SPATIAL_DOMAIN[regional.id] : undefined;
   return {
@@ -131,14 +147,41 @@ export const SURFACE_TEMP_STOPS: ReadonlyArray<{ celsius: number; color: string 
   { celsius: 44, color: '#be123c' }
 ];
 
+/*
+ * A 500 hPa fa uns 30 graus menys que a terra: amb la paleta de 2 m, que s'acaba a -25 °C, mitja Europa sortiria d'un
+ * sol indi i no es veuria cap embossament. Els mateixos colors de l'app, en el mateix ordre, però repartits de -46 a
+ * -2 °C i un cada 4 graus entre -34 i -6, on hi ha gairebé tot: a l'hivern, aquí, uns -20 °C (verd), un embossament
+ * de -28 a -32 (blau) i els forts, de -34 avall (indi i lila); a l'estiu, -8 a -10 (taronja), i les dorsals més
+ * càlides, -6 i més (vermell). Al capdavall, dos liles més foscos en lloc del rosa i el magenta: el magenta és el dels
+ * nuclis de pluja forta que el radar pinta a sobre (RAIN_OVER_TEMP_STOPS).
+ */
+export const UPPER_TEMP_STOPS: ReadonlyArray<{ celsius: number; color: string }> = [
+  { celsius: -46, color: '#4c1d95' },
+  { celsius: -40, color: '#7c3aed' },
+  { celsius: -34, color: '#6366f1' },
+  { celsius: -30, color: '#3b82f6' },
+  { celsius: -26, color: '#06b6d4' },
+  { celsius: -22, color: '#10b981' },
+  { celsius: -18, color: '#a3e635' },
+  { celsius: -14, color: '#fbbf24' },
+  { celsius: -10, color: '#f97316' },
+  { celsius: -6, color: '#ef4444' },
+  { celsius: -2, color: '#be123c' }
+];
+
+const STOPS: Record<TempLevel, ReadonlyArray<{ celsius: number; color: string }>> = {
+  surface: SURFACE_TEMP_STOPS,
+  upper: UPPER_TEMP_STOPS
+};
+
 const hexToRgb = (hex: string): [number, number, number] => {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 };
 
-/** Color (r, g, b) d'una temperatura, fos entre les parades i enganxat als extrems. */
-export const surfaceTempRgb = (celsius: number): [number, number, number] => {
-  const stops = SURFACE_TEMP_STOPS;
+/** Color (r, g, b) d'una temperatura del nivell, fos entre les parades i enganxat als extrems. */
+export const surfaceTempRgb = (celsius: number, level: TempLevel = 'surface'): [number, number, number] => {
+  const stops = STOPS[level];
   if (celsius <= stops[0].celsius) return hexToRgb(stops[0].color);
   for (let i = 1; i < stops.length; i++) {
     if (celsius <= stops[i].celsius) {
@@ -153,34 +196,44 @@ export const surfaceTempRgb = (celsius: number): [number, number, number] => {
   return hexToRgb(stops[stops.length - 1].color);
 };
 
-const SCALE_MIN = -30;
-const SCALE_MAX = 46;
+// Interval que cobreix l'escala de la biblioteca a cada nivell (més enllà, el color de l'extrem). A 500 hPa, el fred
+// de Sibèria i de l'Antàrtida arriba a -55 °C, i els tròpics no passen gaire de 0 °C.
+const SCALE_RANGE: Record<TempLevel, { min: number; max: number }> = {
+  surface: { min: -30, max: 46 },
+  upper: { min: -56, max: 2 }
+};
 const SCALE_STEP = 0.5;
 
 /**
  * Escala de la biblioteca (tipus "rgba": colors repartits a parts iguals entre min i max). Un color cada mig grau,
  * calculat amb surfaceTempRgb: la biblioteca només ha de triar el més proper.
  */
-export const surfaceTempColorScale = () => {
+export const surfaceTempColorScale = (level: TempLevel = 'surface') => {
+  const { min, max } = SCALE_RANGE[level];
   const colors: [number, number, number, number][] = [];
-  for (let c = SCALE_MIN; c < SCALE_MAX; c += SCALE_STEP) {
-    const [r, g, b] = surfaceTempRgb(c + SCALE_STEP / 2);
+  for (let c = min; c < max; c += SCALE_STEP) {
+    const [r, g, b] = surfaceTempRgb(c + SCALE_STEP / 2, level);
     colors.push([r, g, b, 1]);
   }
-  return { type: 'rgba' as const, unit: '°C', min: SCALE_MIN, max: SCALE_MAX, colors };
+  return { type: 'rgba' as const, unit: '°C', min, max, colors };
 };
 
-// Llegenda: degradat de -20 a 40 °C amb les marques que es llegeixen.
-export const SURFACE_TEMP_LEGEND_MIN = -20;
-export const SURFACE_TEMP_LEGEND_MAX = 40;
-export const SURFACE_TEMP_LEGEND_TICKS = [-20, -10, 0, 10, 20, 30, 40] as const;
+// Llegenda: degradat amb les marques que es llegeixen. A 2 m, de -20 a 40 °C; a 500 hPa, de -45 a -5 °C.
+export const TEMP_LEGEND: Record<TempLevel, { min: number; max: number; ticks: readonly number[] }> = {
+  surface: { min: -20, max: 40, ticks: [-20, -10, 0, 10, 20, 30, 40] },
+  upper: { min: -45, max: -5, ticks: [-45, -35, -25, -15, -5] }
+};
+export const SURFACE_TEMP_LEGEND_MIN = TEMP_LEGEND.surface.min;
+export const SURFACE_TEMP_LEGEND_MAX = TEMP_LEGEND.surface.max;
+export const SURFACE_TEMP_LEGEND_TICKS = TEMP_LEGEND.surface.ticks;
 
-export const surfaceTempLegendGradient = (): string => {
-  const span = SURFACE_TEMP_LEGEND_MAX - SURFACE_TEMP_LEGEND_MIN;
+export const surfaceTempLegendGradient = (level: TempLevel = 'surface'): string => {
+  const { min, max } = TEMP_LEGEND[level];
+  const span = max - min;
   const stops: string[] = [];
-  for (let c = SURFACE_TEMP_LEGEND_MIN; c <= SURFACE_TEMP_LEGEND_MAX; c += 5) {
-    const [r, g, b] = surfaceTempRgb(c);
-    stops.push(`rgb(${r},${g},${b}) ${Number((((c - SURFACE_TEMP_LEGEND_MIN) / span) * 100).toFixed(2))}%`);
+  for (let c = min; c <= max; c += span / 20) {
+    const [r, g, b] = surfaceTempRgb(c, level);
+    stops.push(`rgb(${r},${g},${b}) ${Number((((c - min) / span) * 100).toFixed(2))}%`);
   }
   return `linear-gradient(to right, ${stops.join(', ')})`;
 };

@@ -78,6 +78,12 @@ describe('sampleTemperature', () => {
     // El global cobreix tot el món: un NaN a totes les capes és que la biblioteca encara no té les dades.
     expect(await sampleTemperature([hd, global], async () => ({ value: NaN }))).toBeUndefined();
   });
+
+  it('de la capa de 500 hPa, el valor diu el nivell', async () => {
+    const upper = { omUrl: 'om://upper', label: 'ECMWF', validSec: 10800, level: 'upper' as const };
+    expect(await sampleTemperature([upper], async () => ({ value: -31.4 })))
+      .toEqual({ kind: 'temperature', celsius: -31.4, label: 'ECMWF', validSec: 10800, level: 'upper' });
+  });
 });
 
 describe('textos de l\'etiqueta', () => {
@@ -93,6 +99,7 @@ describe('textos de l\'etiqueta', () => {
   it('el vent en km/h, amb d\'on ve i, si és la ratxa, la paraula', () => {
     expect(probeMainText(wind, 'C')).toBe('23 km/h');
     expect(probeSubText(temp, '20:00', 'ca', 'Ratxa')).toBe('AROME HD · 20:00');
+    expect(probeSubText({ ...temp, label: 'ECMWF', level: 'upper' }, '21:00', 'ca', 'Ratxa')).toBe('500 hPa · ECMWF · 21:00');
     expect(probeSubText(wind, '20:00', 'ca', 'Ratxa')).toBe(`${getCardinalLabel(315, 'ca')} · AROME · 20:00`);
     expect(probeSubText({ ...wind, gust: true }, '20:00', 'en', 'Gust')).toBe(`Gust · ${getCardinalLabel(315, 'en')} · AROME · 20:00`);
     expect(probeSubText({ ...wind, fromDeg: null }, '20:00', 'ca', 'Ratxa')).toBe('AROME · 20:00');

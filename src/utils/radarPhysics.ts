@@ -57,6 +57,9 @@ export interface Overlays {
   // (hooks/radar/useSurfaceTemperature.ts) en lloc de l'Airmass d'alçada.
   // Ocupa el mateix lloc (opaca, amb les línies de costa per sobre).
   airmassSurface: boolean;
+  // Dins de la Temperatura (airmass + airmassSurface), «En alçada»: la de 500 hPa de l'ECMWF, per veure els
+  // embossaments d'aire fred, en lloc de la de 2 m.
+  temperatureUpper: boolean;
   // Isobares: pressió a nivell del mar de l'ECMWF (hooks/radar/useIsobars.ts),
   // per sobre del radar i sota els llamps i els noms.
   isobars: boolean;
@@ -174,17 +177,24 @@ export const getCloudSource = (o: Overlays): CloudSource =>
 // (Masses d'aire). Amb una d'aquestes capes, el mapa s'obre a z5, i en
 // activar-ne una s'allunya fins aquí si mirava més a prop (useCameraFlight).
 // La resta (IR global, foto NASA, llamps, temperatura en superfície) es veu bé
-// a z7.
+// a z7. La temperatura a 500 hPa, a z4: un embossament d'aire fred fa de 500 a
+// 1.500 km, i a z7 (uns 60 km d'ample al mòbil) només es veuria una taca d'un
+// sol color. A z4, al mòbil hi cap de la península a França; a l'ordinador,
+// tot Europa.
 export const RADAR_OPENING_ZOOM = 7;
 export const COARSE_CLOUDS_MAX_ZOOM = 5;
+export const UPPER_TEMP_MAX_ZOOM = 4;
 
 export const hasCoarseClouds = (o: Overlays): boolean => {
   const source = getCloudSource(o);
   return source === 'airmass' ? !o.airmassSurface : source === 'meteosat' || source === 'goes' || source === 'himawari';
 };
 
+/** La capa de temperatura és la de 500 hPa. */
+export const hasUpperTemperature = (o: Overlays): boolean => o.airmass && o.airmassSurface && o.temperatureUpper;
+
 export const radarOpeningZoom = (o: Overlays): number =>
-  hasCoarseClouds(o) ? COARSE_CLOUDS_MAX_ZOOM : RADAR_OPENING_ZOOM;
+  hasUpperTemperature(o) ? UPPER_TEMP_MAX_ZOOM : hasCoarseClouds(o) ? COARSE_CLOUDS_MAX_ZOOM : RADAR_OPENING_ZOOM;
 
 // Longitud dels satèl·lits geostacionaris de cada font HD (GOES: East i West).
 const HD_SUBPOINT_LONS: Record<HdAgency, number[]> = {

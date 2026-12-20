@@ -1,8 +1,21 @@
 # Registre de canvis
 
-Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.82.0...v3.83.0](https://github.com/tonitapias/meteoai/compare/v3.82.0...v3.83.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
+Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.83.0...v3.84.0](https://github.com/tonitapias/meteoai/compare/v3.83.0...v3.84.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
 
 Les seccions «Millores publicades entre la vX i la vY» recullen el que es va publicar sense canviar de versió. Les de la v3.26.0 i la v3.9.9, al final, són les notes de les primeres *releases*, tal com es van escriure.
+
+## 🧊 Novetats de la v3.84.0: la temperatura a 500 hPa, al radar
+
+- **La temperatura en alçada.** Amb la Temperatura de fons del radar, el selector **En superfície | En alçada · 500 hPa**, com el de les isobares, canvia la temperatura a 2 m per la de 500 hPa, uns 5.500 m amunt, de l'ECMWF i cada 3 hores. Allà dalt es veuen les masses d'aire: una taca tancada de blau o lila és un embossament d'aire fred, el cor de moltes DANA. Amb les isobares a 500 hPa enceses, es veu també on cau la B.
+- **Una paleta pròpia.** Els colors de l'app, repartits de −45 a −5 °C, un to cada 4 graus: verd cap a −20, blau cap a −30, i indi i lila als nuclis més freds. Sense magenta, que és el color dels nuclis de pluja forta dibuixats a sobre.
+- **De lluny.** En triar-la, la càmera s'allunya fins al zoom 4, i el radar s'hi obre si la tenies desada: un embossament fa centenars de quilòmetres.
+- **La llegenda i el valor d'un punt.** La llegenda diu «Temperatura a 500 hPa», amb l'escala i una línia sobre els embossaments, i un toc al mapa en dona el valor: «−27° · 500 hPa · ECMWF · 16:00».
+- El nivell es desa amb les altres capes. Als quatre idiomes.
+
+## 🛠️ Millores publicades entre la v3.83.0 i la v3.84.0
+
+- **El mapa de temperatura i el de vent surten el doble de ràpid.** Les capes que llegeixen els fitxers d'Open-Meteo hi fan desenes de peticions, i el navegador les posava en fila: n'hi anaven dues alhora en lloc de sis. Amb 4G, la temperatura de Barcelona surt en 6 s (abans 12 s) i el vent en 4 s (abans 8 s); les isobares també hi guanyen.
+- **Les Masses d'aire ja no queden buides en anar a Amèrica o a l'Àsia des d'Europa.** La font (el Meteosat o el mosaic de tot el món) es triava pel lloc consultat i no canviava en moure el mapa; ara segueix el centre del mapa, i la descripció del menú i l'hora de la llegenda també.
 
 ## 🍃 Novetats de la v3.83.0: el Vent, a la barra de pestanyes
 
