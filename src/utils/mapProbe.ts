@@ -10,7 +10,8 @@ import { TEMP_LEVEL_HPA, type TempLevel } from './surfaceTemperature';
 export type MapProbeValue =
   // level: a 2 m (sense, o 'surface'), a 850 hPa ('mid') o a 500 hPa ('upper').
   | { kind: 'temperature'; celsius: number; label: string; validSec: number; level?: TempLevel }
-  | { kind: 'wind'; kmh: number; fromDeg: number | null; gust: boolean; label: string; validSec: number };
+  // hpa: el corrent en jet (el vent d'aquest nivell); sense, el vent a 10 m.
+  | { kind: 'wind'; kmh: number; fromDeg: number | null; gust: boolean; label: string; validSec: number; hpa?: number };
 
 export type MapProbeKind = MapProbeValue['kind'];
 
@@ -55,10 +56,11 @@ interface ShownGrid<G> { grid: G; label: string; validSec: number }
 
 /**
  * Vent en un punt de les graelles que es veuen al mapa de vent: la velocitat del vent mitjà (o la ratxa, si els colors
- * són de ratxes), d'on ve (de les partícules, el vent mitjà) i el model i l'hora dels colors, els de la llegenda.
+ * són de ratxes; o el jet, amb el seu nivell), d'on ve (de les partícules) i el model i l'hora dels colors, els de la
+ * llegenda.
  */
 export function sampleShownWind(
-  shown: { wind: ShownGrid<WindGrid>; colors: ShownGrid<WindGrid | SpeedGrid> } | null,
+  shown: { wind: ShownGrid<WindGrid>; colors: ShownGrid<WindGrid | SpeedGrid>; hpa?: number } | null,
   lat: number,
   lon: number
 ): MapProbeValue | null {
@@ -71,7 +73,8 @@ export function sampleShownWind(
     const gust = sampleSpeed(grid, lon, lat);
     return Number.isFinite(gust) ? { kind: 'wind', kmh: Math.max(0, gust) * 3.6, fromDeg, gust: true, label, validSec } : null;
   }
-  return hasWind ? { kind: 'wind', kmh: Math.hypot(uv[0], uv[1]) * 3.6, fromDeg, gust: false, label, validSec } : null;
+  if (!hasWind) return null;
+  return { kind: 'wind', kmh: Math.hypot(uv[0], uv[1]) * 3.6, fromDeg, gust: false, label, validSec, ...(shown.hpa ? { hpa: shown.hpa } : {}) };
 }
 
 /** El número gran de l'etiqueta: «8°» o «23 km/h», amb les unitats de l'app per a la temperatura. */
@@ -80,12 +83,12 @@ export const probeMainText = (value: MapProbeValue, unit: WeatherUnit): string =
 
 /**
  * La línia de sota: de quin model i de quina hora és (com a la llegenda) i, del vent, d'on ve i si és la ratxa; de la
- * temperatura en alçada, el nivell. «AROME HD · 20:00», «500 hPa · ECMWF · 21:00», «NO · AROME · 20:00»,
- * «Ratxa · NO · ARPEGE · 20:00».
+ * temperatura en alçada i del jet, el nivell. «AROME HD · 20:00», «500 hPa · ECMWF · 21:00», «NO · AROME · 20:00»,
+ * «Ratxa · NO · ARPEGE · 20:00», «250 hPa · O · ECMWF · 18:00».
  */
 export const probeSubText = (value: MapProbeValue, time: string, lang: Language, gustWord: string): string => {
   const parts: string[] = [];
-  const hpa = value.kind === 'temperature' && value.level ? TEMP_LEVEL_HPA[value.level] : undefined;
+  const hpa = value.kind === 'temperature' ? (value.level ? TEMP_LEVEL_HPA[value.level] : undefined) : value.hpa;
   if (hpa) parts.push(`${hpa} hPa`);
   if (value.kind === 'wind') {
     if (value.gust) parts.push(gustWord);

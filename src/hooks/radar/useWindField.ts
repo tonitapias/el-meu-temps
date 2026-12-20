@@ -16,14 +16,19 @@
 //    o d'hora, sí.
 // 5. Amb «Ratxes» (mode 'gusts'), els colors són la ratxa a 10 m, amb la seva pròpia cadena de models (els mateixos,
 //    però el global és el GFS: l'ECMWF de 0,25° no publica ratxes), i les partícules continuen amb el vent.
+// 6. Amb «Jet» (mode 'jet'), el vent a JET_HPA hPa de l'ECMWF de 0,25° (no hi ha cap altre model): colors amb la paleta
+//    del jet (JET_STOPS) i partícules amb aquest vent, més lentes (JET_PARTICLE_SPEED_SCALE).
 import { useCallback, useEffect, useMemo, useRef, useState, MutableRefObject } from 'react';
 import type { Map } from 'mapbox-gl';
 import { Z_LAYERS } from '../../utils/radarPhysics';
 import { coverBoundsFor, needsNewCover, type Bounds } from '../../utils/isobars';
 import { spatialFileUrl, surfaceTempModelsFor, type SpatialLatest } from '../../utils/surfaceTemperature';
 import {
+  JET_HPA,
+  JET_PARTICLE_SPEED_SCALE,
   componentsFromSpeedDir,
   gridBounds,
+  paletteForMode,
   pickWindTierIndex,
   windTierZoom,
   renderWindTile,
@@ -32,6 +37,7 @@ import {
   type SpeedGrid,
   type WindColorMode,
   type WindGrid,
+  type WindPalette,
   type WindTier
 } from '../../utils/windField';
 import { loadSpatialLatest } from './spatialLatest';
@@ -45,6 +51,8 @@ interface Lib { om: OmLib; reader: OmReader }
 
 const WIND_VAR = 'wind_u_component_10m';
 const GUST_VAR = 'wind_gusts_10m';
+// La biblioteca llegeix les dues components de qualsevol nivell en demanar-ne una, com a 10 m.
+const JET_VAR = `wind_u_component_${JET_HPA}hPa` as const;
 const COLOR_OPACITY = 0.86;
 const TILE_PX = 256;
 // Arrossegant la barra, només es llegeix l'hora on el dit s'atura (les ja llegides es veuen de seguida igualment).
@@ -113,7 +121,7 @@ const remember = (key: string, grid: AnyGrid) => {
 
 /** Una variable que es llegeix, amb la seva cadena de models i el que hi toca pel zoom. */
 interface Field {
-  variable: typeof WIND_VAR | typeof GUST_VAR;
+  variable: typeof WIND_VAR | typeof GUST_VAR | typeof JET_VAR;
   tiers: WindTier[];
   /** Model triat pel zoom. */
   from: number;
@@ -124,6 +132,8 @@ interface Cover {
   id: number;
   wind: Field;
   gusts: Field;
+  /** Només el global: cap altre model publica el vent a JET_HPA hPa al dipòsit. */
+  jet: Field;
   view: Bounds;
   /** Zona que es llegeix (sense retallar al domini de cada model). */
   bounds: Bounds;
@@ -157,11 +167,19 @@ async function gridFor(lib: Lib, cover: Cover, field: Field, atSec: number): Pro
   return { grid: await reading, label: tier.label, validSec };
 }
 
-/** El que es veu: el vent (partícules) i el camp dels colors (el mateix vent o les ratxes). */
-interface Shown { wind: Resolved<WindGrid>; colors: Resolved<AnyGrid> }
+/** El que es veu: el vent (partícules) i el camp dels colors (el mateix vent, les ratxes o el jet, amb el seu nivell). */
+interface Shown { wind: Resolved<WindGrid>; colors: Resolved<AnyGrid>; hpa?: number }
 
 const windFor = (lib: Lib, cover: Cover, atSec: number) => gridFor(lib, cover, cover.wind, atSec) as Promise<Resolved<WindGrid>>;
 const gustsFor = (lib: Lib, cover: Cover, atSec: number) => gridFor(lib, cover, cover.gusts, atSec) as Promise<Resolved<SpeedGrid>>;
+const jetFor = (lib: Lib, cover: Cover, atSec: number) => gridFor(lib, cover, cover.jet, atSec) as Promise<Resolved<WindGrid>>;
+
+/** Què es llegeix per a un mode: el jet (colors i partícules), o el vent de 10 m amb els colors del vent o de les ratxes. */
+const shownFor = (lib: Lib, cover: Cover, mode: WindColorMode, atSec: number): Promise<Shown> =>
+  mode === 'jet'
+    ? jetFor(lib, cover, atSec).then((jet) => ({ wind: jet, colors: jet, hpa: JET_HPA }))
+    : Promise.all([windFor(lib, cover, atSec), mode === 'gusts' ? gustsFor(lib, cover, atSec) : null])
+      .then(([wind, gusts]) => ({ wind, colors: gusts ?? wind }));
 
 async function readGrid(lib: Lib, variable: Field['variable'], domain: string, url: string, bounds: Bounds): Promise<AnyGrid> {
   const grid = regularGridOf(lib.om, domain);
@@ -174,7 +192,7 @@ async function readGrid(lib: Lib, variable: Field['variable'], domain: string, u
   const { values, directions } = await lib.reader.readVariable(url, variable, ranges);
   const nx = cols.end - cols.start;
   const ny = rows.end - rows.start;
-  if (!values || (variable === WIND_VAR && !directions)) throw new Error('sense valors');
+  if (!values || (variable !== GUST_VAR && !directions)) throw new Error('sense valors');
   if (values.length !== nx * ny || (directions && directions.length !== nx * ny)) throw new Error(`mida inesperada: ${values.length} ≠ ${nx}×${ny}`);
   // Què s'ha llegit i quant ha trigat (només en desenvolupament).
   if (import.meta.env.DEV) {
@@ -286,15 +304,17 @@ export function useWindField({ mapRef, styleReadyRef, webglKey, enabled, lat, lo
     if (!enabled || !lib || !map) return;
     const windTiers = tiersFor(lib.om, lat, lon, GLOBAL);
     const gustTiers = tiersFor(lib.om, lat, lon, GLOBAL_GUSTS);
+    const jetTiers = windTiers.slice(-1);
     const sync = () => {
       const view = boundsOf(map);
       if (!view) return;
       const zoom = windTierZoom(map.getZoom(), map.getPitch());
       const wind: Field = { variable: WIND_VAR, tiers: windTiers, from: pickWindTierIndex(windTiers, view, zoom) };
       const gusts: Field = { variable: GUST_VAR, tiers: gustTiers, from: pickWindTierIndex(gustTiers, view, zoom) };
+      const jet: Field = { variable: JET_VAR, tiers: jetTiers, from: 0 };
       const current = coverRef.current;
       if (current && current.wind.from === wind.from && current.gusts.from === gusts.from && !needsNewCover(current.bounds, view)) return;
-      const next: Cover = { id: ++coverSeq, wind, gusts, view, bounds: coverBoundsFor(view) };
+      const next: Cover = { id: ++coverSeq, wind, gusts, jet, view, bounds: coverBoundsFor(view) };
       coverRef.current = next;
       setCover(next);
     };
@@ -311,19 +331,21 @@ export function useWindField({ mapRef, styleReadyRef, webglKey, enabled, lat, lo
     let cancelled = false;
     let waiting: Shown | null = null;
 
-    const apply = ({ wind, colors }: Shown) => {
+    const palette = paletteForMode(mode);
+    const apply = (shownNow: Shown) => {
+      const { wind, colors } = shownNow;
       if (!styleReadyRef.current || !map.getLayer(Z_LAYERS.PIS_4B_OUTLINES)) return false;
       ensureOutlines(map);
       // La mateixa graella (p. ex. l'ECMWF, de 3 en 3 h, en dues hores seguides de la barra): no cal tornar-la a pintar.
       if (colors.grid !== lastColorGridRef.current || liveLayersRef.current.length === 0) {
-        addColorLayer(map, colors.grid, liveLayersRef.current, colorMaxZoom(colors.grid.dx));
+        addColorLayer(map, colors.grid, liveLayersRef.current, colorMaxZoom(colors.grid.dx), palette);
         lastColorGridRef.current = colors.grid;
       }
       if (wind.grid !== lastWindGridRef.current) {
-        particlesRef.current?.setGrid(wind.grid);
+        particlesRef.current?.setGrid(wind.grid, mode === 'jet' ? JET_PARTICLE_SPEED_SCALE : 1);
         lastWindGridRef.current = wind.grid;
       }
-      shownGridsRef.current = { wind, colors };
+      shownGridsRef.current = shownNow;
       // La llegenda diu el model dels colors.
       setShown({ forKey: key, label: colors.label, validSec: colors.validSec });
       return true;
@@ -335,8 +357,7 @@ export function useWindField({ mapRef, styleReadyRef, webglKey, enabled, lat, lo
       }
     };
     const timer = setTimeout(() => {
-      Promise.all([windFor(lib, cover, atSec), mode === 'gusts' ? gustsFor(lib, cover, atSec) : null])
-        .then(([wind, gusts]): Shown => ({ wind, colors: gusts ?? wind }))
+      shownFor(lib, cover, mode, atSec)
         .then((r) => {
           if (cancelled) return;
           if (apply(r)) return;
@@ -362,8 +383,7 @@ export function useWindField({ mapRef, styleReadyRef, webglKey, enabled, lat, lo
   useEffect(() => {
     if (!enabled || !lib || !cover || !isReady || !prefetchKey) return;
     prefetchKey.split(',').map(Number).forEach((sec) => {
-      windFor(lib, cover, sec).catch(() => { /* ja es tornarà a provar en arribar-hi */ });
-      if (mode === 'gusts') gustsFor(lib, cover, sec).catch(() => { /* ídem */ });
+      shownFor(lib, cover, mode, sec).catch(() => { /* ja es tornarà a provar en arribar-hi */ });
     });
   }, [enabled, lib, cover, mode, isReady, prefetchKey]);
 
@@ -441,7 +461,7 @@ export function useWindTimeline(enabled: boolean, nowSec: number): number[] {
 
 // --- Camp de colors: una font de rajoles pròpia per graella. La nova es posa a sobre de l'anterior, que es treu
 // quan la nova ja és dibuixada: on encara no hi ha rajola nova es veu la vella, i el mapa no es queda en blanc. ---
-function addColorLayer(map: Map, grid: AnyGrid, live: string[], maxzoom: number) {
+function addColorLayer(map: Map, grid: AnyGrid, live: string[], maxzoom: number, palette: WindPalette) {
   const id = `${LAYER_PREFIX}${++layerSeq}`;
   const [w, s, e, n] = gridBounds(grid);
   try {
@@ -453,7 +473,7 @@ function addColorLayer(map: Map, grid: AnyGrid, live: string[], maxzoom: number)
       minzoom: 0,
       maxzoom,
       bounds: [Math.max(-180, w), Math.max(-85, s), Math.min(180, e), Math.min(85, n)],
-      loadTile: async ({ z, x, y }: { z: number; x: number; y: number }) => renderWindTile(grid, z, x, y, TILE_PX)
+      loadTile: async ({ z, x, y }: { z: number; x: number; y: number }) => renderWindTile(grid, z, x, y, TILE_PX, palette)
     } as unknown as Parameters<Map['addSource']>[1]);
     map.addLayer({
       id,

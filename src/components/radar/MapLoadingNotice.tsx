@@ -1,12 +1,14 @@
 import { Thermometer, Wind } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { surfaceTempLegendGradient } from '../../utils/surfaceTemperature';
-import { windLegendGradient } from '../../utils/windField';
+import { JET_LEGEND, jetLegendGradient, windLegendGradient } from '../../utils/windField';
 
-export type MapLoadingLayer = 'wind' | 'gusts' | 'temperature';
+export type MapLoadingLayer = 'wind' | 'gusts' | 'jet' | 'temperature';
 
-// La mateixa escala que la llegenda (radar/RadarLegend.tsx): el vent de 0 a 120 km/h i la temperatura de l'app.
+// La mateixa escala que la llegenda (radar/RadarLegend.tsx): el vent de 0 a 120 km/h, el jet de JET_LEGEND i la
+// temperatura de l'app.
 const WIND_GRADIENT = windLegendGradient(120);
+const JET_GRADIENT = jetLegendGradient(JET_LEGEND.min, JET_LEGEND.max);
 const TEMP_GRADIENT = surfaceTempLegendGradient();
 
 interface MapLoadingNoticeProps {
@@ -28,9 +30,10 @@ export function MapLoadingNotice({ layer, detail = null }: MapLoadingNoticeProps
   const temp = layer === 'temperature';
   const text = temp ? t('mapLoadingTemp', 'Carregant la temperatura…')
     : layer === 'gusts' ? t('mapLoadingGusts', 'Carregant les ratxes…')
-      : layer === 'wind' ? t('mapLoadingWind', 'Carregant el vent…') : '';
+      : layer === 'jet' ? t('mapLoadingJet', 'Carregant el corrent en jet…')
+        : layer === 'wind' ? t('mapLoadingWind', 'Carregant el vent…') : '';
   const Icon = temp ? Thermometer : Wind;
-  const gradient = temp ? TEMP_GRADIENT : WIND_GRADIENT;
+  const gradient = temp ? TEMP_GRADIENT : layer === 'jet' ? JET_GRADIENT : WIND_GRADIENT;
   return (
     <div
       role="status"

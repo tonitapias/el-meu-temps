@@ -49,7 +49,7 @@ import { useIsotherms } from '../hooks/radar/useIsotherms';
 import { useWindField, useWindTimeline } from '../hooks/radar/useWindField';
 import { isobarThemeFor } from '../utils/isobars';
 import { TEMP_LEVEL_HPA, type TempLevel } from '../utils/surfaceTemperature';
-import { windViewOverlays } from '../utils/windField';
+import { JET_MAX_ZOOM, windViewOverlays } from '../utils/windField';
 import type { MapProbeKind, MapProbeValue } from '../utils/mapProbe';
 import { MapProbe } from './radar/MapProbe';
 import { MapLoadingNotice } from './radar/MapLoadingNotice';
@@ -77,7 +77,8 @@ const NO_PREFETCH: ReadonlyArray<number> = [];
 const WIND_COLORS_KEY = 'meteoai_wind_colors';
 const readWindColors = (): WindColorMode => {
   try {
-    return localStorage.getItem(WIND_COLORS_KEY) === 'gusts' ? 'gusts' : 'wind';
+    const saved = localStorage.getItem(WIND_COLORS_KEY);
+    return saved === 'gusts' || saved === 'jet' ? saved : 'wind';
   } catch {
     return 'wind';
   }
@@ -192,6 +193,21 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   const [airmassSource, setAirmassSource] = useState<AirmassSource>(() => airmassSourceForPoint(lat, lon));
   const airmassSourceRef = useRef(airmassSource);
 
+  // Què es veu al mapa de vent (vent, ratxes o jet), desat al dispositiu.
+  const [windColors, setWindColorsState] = useState<WindColorMode>(readWindColors);
+  const setWindColors = useCallback((mode: WindColorMode) => {
+    setWindColorsState(mode);
+    try {
+      localStorage.setItem(WIND_COLORS_KEY, mode);
+    } catch {
+      /* sense memòria del navegador: només per a aquesta vegada */
+    }
+  }, []);
+  // Amb el jet, el mapa de vent s'obre lluny (JET_MAX_ZOOM): es llegeix en crear el mapa (useMapLifecycle).
+  const jetOn = isWind && windColors === 'jet';
+  const openingZoomCapRef = useRef<number | null>(jetOn ? JET_MAX_ZOOM : null);
+  useEffect(() => { openingZoomCapRef.current = jetOn ? JET_MAX_ZOOM : null; }, [jetOn]);
+
   // --- ARRANQUEN ELS NOUS HOOKS (CLEAN ARCHITECTURE) ---
 
   const { mapRef, webglKey, styleReadyRef, syncLayersState } = useMapLifecycle({
@@ -201,6 +217,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     activeBaseLayer: mapBase,
     BASE_LAYERS,
     overlaysRef,
+    openingZoomCapRef,
     setShowLayerMenu,
     syncAtmosphere: () => syncAtmosphere(),
     syncLighting: (ts: number | null) => syncLighting(ts),
@@ -254,7 +271,8 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     lon,
     activeBaseLayer,
     overlays: mapOverlays,
-    styleReadyRef
+    styleReadyRef,
+    jet: jetOn
   });
 
   // Hora de la imatge d'Airmass del fotograma que es veu, per a la llegenda: el
@@ -292,15 +310,6 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   const windIndex = windSel?.anchor === windOpenedAtSec ? Math.min(windSel.index, windSteps.length - 1) : 0;
   const windAtSec = windSteps[windIndex];
   const windPlaying = isWind && windPlayAnchor === windOpenedAtSec;
-  const [windColors, setWindColorsState] = useState<WindColorMode>(readWindColors);
-  const setWindColors = useCallback((mode: WindColorMode) => {
-    setWindColorsState(mode);
-    try {
-      localStorage.setItem(WIND_COLORS_KEY, mode);
-    } catch {
-      /* sense memòria del navegador: només per a aquesta vegada */
-    }
-  }, []);
 
   // Isobares de l'ECMWF a l'hora del fotograma: blanques, i fosques sobre el mapa clar i el relleu. Les lletres de
   // les altes i les baixes, les de l'idioma (A/B, H/L, A/D).
@@ -627,7 +636,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
           windTime={wind.validSec !== null ? formatTime(wind.validSec) : null}
           windState={wind.state}
           windLoading={windLoading}
-          windGusts={windColors === 'gusts'}
+          windMode={windColors}
         />
         <button
           onClick={() => setShowAttribution(v => !v)}
@@ -646,7 +655,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
       </div>
 
       <MapLoadingNotice
-        layer={windLoading ? (windColors === 'gusts' ? 'gusts' : 'wind') : surfaceTempLoading ? 'temperature' : null}
+        layer={windLoading ? windColors : surfaceTempLoading ? 'temperature' : null}
         detail={windLoading
           // El vent: l'hora que es llegeix (el model surt quan ja hi és); la temperatura: el model i l'hora que vindran.
           ? (windAtSec !== undefined ? `${forecastDayLabel(windAtSec, windOpenedAtSec, lang, t('today'), t('tomorrow'))} · ${formatTime(windAtSec)}` : null)

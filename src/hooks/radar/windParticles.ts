@@ -52,6 +52,8 @@ export class WindParticles {
   private sinceSwap = 0;
   private readonly velocityOut = new Float32Array(2);
   private grid: WindGrid | null = null;
+  // Factor de la velocitat a la pantalla (JET_PARTICLE_SPEED_SCALE amb el jet; 1, el vent de 10 m).
+  private speedScale = 1;
   private field: ScreenField | null = null;
   private width = 0;
   private height = 0;
@@ -93,8 +95,9 @@ export class WindParticles {
     }
   }
 
-  setGrid(grid: WindGrid | null) {
+  setGrid(grid: WindGrid | null, speedScale = 1) {
     this.grid = grid;
+    this.speedScale = speedScale;
     if (!this.moving) this.rebuild(false);
   }
 
@@ -225,7 +228,7 @@ export class WindParticles {
         const py = (-cc * dLon + a * dLat) / det;
         const norm = Math.hypot(px, py);
         if (!norm) continue;
-        const speed = particleScreenSpeed(Math.hypot(uv[0], uv[1]));
+        const speed = particleScreenSpeed(Math.hypot(uv[0], uv[1]) * this.speedScale);
         vx[k] = (px / norm) * speed;
         vy[k] = (py / norm) * speed;
       }
