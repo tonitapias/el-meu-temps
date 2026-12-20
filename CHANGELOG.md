@@ -1,8 +1,17 @@
 # Registre de canvis
 
-Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.84.0...v3.85.0](https://github.com/tonitapias/meteoai/compare/v3.84.0...v3.85.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
+Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.85.0...v3.86.0](https://github.com/tonitapias/meteoai/compare/v3.85.0...v3.86.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
 
 Les seccions «Millores publicades entre la vX i la vY» recullen el que es va publicar sense canviar de versió. Les de la v3.26.0 i la v3.9.9, al final, són les notes de les primeres *releases*, tal com es van escriure.
+
+## 🌡️ Novetats de la v3.86.0: la temperatura a 850 hPa, amb les isotermes de la neu i la calor
+
+- **Un tercer nivell.** Amb la Temperatura de fons del radar, el selector té ara tres opcions: **En superfície** (a 2 m), **850 hPa** (uns 1.500 m) i **500 hPa** (uns 5.500 m), amb l'altitud a sota de cadascuna. A 850 hPa es veu la massa d'aire que arriba, sense el dia i la nit ni les inversions: les entrades d'aire fred i de calor, i els fronts.
+- **Una paleta pròpia.** Els colors de l'app, un cada 6 °C de −30 a 30 °C: el 0 °C verd, l'aire fred de l'hivern cian i blau, i de 18 °C amunt, taronja i vermell. De l'ECMWF de 0,25°, cada 3 hores.
+- **Les isotermes de la neu i la calor.** Línies a ratlles blanques de −5 °C (neu a cotes baixes), 0 °C (neu cap als 1.000–1.300 m) i 20 °C (calor forta), amb el número i la unitat de l'app, per sota de les isobares. Sense els anells petits, de menys de 250 km de volta, ni les ziga-zagues dels tròpics.
+- **De lluny.** En triar-la, la càmera s'allunya fins al zoom 5, i el radar s'hi obre si la tenies desada.
+- **La llegenda i el valor d'un punt.** La llegenda diu què vol dir cada isoterma i que damunt de les serralades altes el valor és extrapolat; un toc al mapa en dona el valor: «0° · 850 hPa · ECMWF · 19:00».
+- El nivell es desa amb les altres capes. Als quatre idiomes.
 
 ## ❄️ Novetats de la v3.85.0: la temperatura de cada embossament d'aire fred
 
