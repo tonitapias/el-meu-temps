@@ -102,7 +102,7 @@ export const ca = {
   legendSurfaceTempError: "no disponible",
   legendSurfaceTempHint: "Previsió del model per a aquesta hora, no una mesura",
   legendUpperTemp: "Temperatura a 500 hPa",
-  legendUpperTempHint: "Un nucli tancat de blau o lila és un embossament d'aire fred",
+  legendUpperTempHint: "Un nucli tancat de blau o lila és un embossament d'aire fred; el número, la temperatura del centre",
   legendIsobars: "Isobares",
   legendWind: "Vent a 10 m",
   legendIsobarsStep: "cada {{step}} hPa · la gruixuda, cada 20",

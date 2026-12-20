@@ -1,8 +1,15 @@
 # Registre de canvis
 
-Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.83.0...v3.84.0](https://github.com/tonitapias/meteoai/compare/v3.83.0...v3.84.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
+Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.84.0...v3.85.0](https://github.com/tonitapias/meteoai/compare/v3.84.0...v3.85.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
 
 Les seccions «Millores publicades entre la vX i la vY» recullen el que es va publicar sense canviar de versió. Les de la v3.26.0 i la v3.9.9, al final, són les notes de les primeres *releases*, tal com es van escriure.
+
+## ❄️ Novetats de la v3.85.0: la temperatura de cada embossament d'aire fred
+
+- **Un número a cada nucli fred.** Amb la Temperatura a 500 hPa, al centre de cada embossament d'aire fred hi surt la seva temperatura («-29°»), amb la unitat de l'app, i canvia amb l'hora del model, com els colors.
+- **Només els embossaments.** Un nucli porta número si és tancat, almenys 1,5 °C més fred que tota la volta (una llengua d'aire fred oberta cap al nord no compta), i a partir de 25° de latitud: als tròpics la temperatura a 500 hPa gairebé no canvia i hi sortien clots d'un grau que no ho són.
+- **Segons el zoom.** De lluny, només els embossaments grans, com el de Sibèria o el del Labrador; en acostar-s'hi, també els petits, com les A i les B de les isobares. Si un número xoca amb una B de les isohipses, s'aparta.
+- La llegenda diu què vol dir el número. Als quatre idiomes.
 
 ## 🧊 Novetats de la v3.84.0: la temperatura a 500 hPa, al radar
 

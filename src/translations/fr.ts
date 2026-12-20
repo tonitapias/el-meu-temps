@@ -104,7 +104,7 @@ export const fr = {
   legendSurfaceTempError: "indisponible",
   legendSurfaceTempHint: "Prévision du modèle pour cette heure, pas une mesure",
   legendUpperTemp: "Température à 500 hPa",
-  legendUpperTempHint: "Un noyau fermé bleu ou violet est une poche d'air froid",
+  legendUpperTempHint: "Un noyau fermé bleu ou violet est une poche d'air froid ; le nombre, la température au centre",
   legendIsobars: "Isobares",
   legendWind: "Vent à 10 m",
   legendIsobarsStep: "tous les {{step}} hPa · trait épais tous les 20",
