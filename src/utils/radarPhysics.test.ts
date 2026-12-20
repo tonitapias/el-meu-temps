@@ -224,6 +224,12 @@ describe('airmassSourceForPoint', () => {
     expect(airmassSourceForPoint(69.7, 19)).toBe('ring'); // Tromsø, al nord de 66,4°
   });
 
+  it('el centre del mapa amb una volta de més (longitud fora de ±180°) es porta al seu lloc', () => {
+    expect(airmassSourceForPoint(41.4, 362.2)).toBe('msg'); // Barcelona, una volta cap a l'est
+    expect(airmassSourceForPoint(41.4, -357.8)).toBe('msg'); // Barcelona, una volta cap a l'oest
+    expect(airmassSourceForPoint(35.7, -220.3)).toBe('ring'); // Tòquio passant per l'antimeridià
+  });
+
   it('els límits de MSG cauen sobre fronteres de tessel·la de z3 (±45°) i sota 66,51°', () => {
     const [west, south, east, north] = HD_VARIANTS.airmassMsg.bounds!;
     expect(HD_VARIANTS.airmassMsg.minzoom).toBe(3);

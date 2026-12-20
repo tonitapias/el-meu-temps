@@ -68,8 +68,8 @@ interface RadarLayerMenuProps {
   setCloudSource: (source: CloudSource) => void;
   // Satèl·lit HD que cobreix la ubicació consultada (hdAgencyForPoint).
   homeHdAgency: HdAgency;
-  // Font d'Airmass de la ubicació consultada (airmassSourceForPoint).
-  homeAirmassSource: AirmassSource;
+  // Font d'Airmass d'on mira el mapa (airmassSourceForPoint del centre).
+  airmassSource: AirmassSource;
   baseLayers: Record<BaseLayerType, BaseLayerConfig>;
   // Quin mapa es veu: el radar o el mapa de vent. Per defecte, el radar.
   view?: RadarMenuView;
@@ -386,7 +386,7 @@ export function RadarLayerMenu({
   cloudSource,
   setCloudSource,
   homeHdAgency,
-  homeAirmassSource,
+  airmassSource,
   baseLayers,
   view = 'radar'
 }: RadarLayerMenuProps) {
@@ -515,7 +515,7 @@ export function RadarLayerMenu({
     hd: t('cloudsHdDesc', 'Més nitidesa, una imatge cada 10 minuts'),
     // «Masses d'aire» (Airmass): MSG (Europa i Àfrica) cada 15 min; el mosaic
     // de la resta del món, cada 3 h. «Temperatura»: la de 2 m del model.
-    airmass: homeAirmassSource === 'msg'
+    airmass: airmassSource === 'msg'
       ? t('cloudsAirmassDesc', 'Aire fred, sec o càlid en alçada (Airmass), una imatge cada 15 minuts')
       : t('cloudsAirmassDescGlobal', 'Aire fred, sec o càlid en alçada (Airmass), una imatge cada 3 hores'),
     temperature: t('cloudsAirmassSurfaceDesc', 'Temperatura a 2 m segons el model, hora a hora')

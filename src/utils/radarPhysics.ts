@@ -407,7 +407,7 @@ export function computeGibsSlot(
 // Dues fonts del worker (vegeu AIRMASS_SOURCES a meteo-sat-proxy): `msg`, el
 // Meteosat de 0° cada 15 min, i `ring`, el mosaic de tots els geostacionaris
 // cada 3 h, que cobreix la resta del món i fa de reserva de MSG. No es
-// barregen dins una mateixa imatge: una font per sessió, segons el lloc.
+// barregen dins una mateixa imatge: una sola font, la d'on mira el mapa.
 export type AirmassSource = 'msg' | 'ring';
 
 interface AirmassSourceConfig {
@@ -432,10 +432,12 @@ export const AirmassLatestSchema = z.object({
 export type AirmassLatest = z.infer<typeof AirmassLatestSchema>;
 
 // Font d'Airmass per a un punt: MSG si cau dins la seva zona, el mosaic a la
-// resta del món.
+// resta del món. La longitud es porta a [-180, 180): el centre del mapa pot
+// passar de 180° si l'usuari el fa girar més d'una volta.
 export const airmassSourceForPoint = (lat: number, lon: number): AirmassSource => {
   const [west, south, east, north] = HD_VARIANTS.airmassMsg.bounds!;
-  return lon >= west && lon <= east && lat >= south && lat <= north ? 'msg' : 'ring';
+  const wrapped = ((((lon + 180) % 360) + 360) % 360) - 180;
+  return wrapped >= west && wrapped <= east && lat >= south && lat <= north ? 'msg' : 'ring';
 };
 
 // Font i franja d'Airmass d'un fotograma de radar. La font preferida (la del

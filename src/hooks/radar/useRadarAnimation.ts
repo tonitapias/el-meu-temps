@@ -46,7 +46,8 @@ interface UseRadarAnimationProps {
   lightningTimelineRef: MutableRefObject<LightningTimelineState>;
   americasLightningTimelineRef: MutableRefObject<LightningTimelineState>;
   airmassTimelineRef: MutableRefObject<AirmassTimelineState>;
-  // Font d'Airmass del lloc consultat (airmassSourceForPoint).
+  // Font d'Airmass d'on mira el mapa (airmassSourceForPoint del centre; la
+  // manté RadarMap, que crida refreshHdTimeline quan canvia).
   airmassSourceRef: MutableRefObject<AirmassSource>;
 }
 

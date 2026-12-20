@@ -17,6 +17,7 @@ import {
   hdAgencyForPoint,
   airmassSourceForPoint,
   computeAirmassSlot,
+  type AirmassSource,
 } from '../utils/radarPhysics';
 import { loadRadarLayers, saveRadarLayers } from '../utils/radarLayerPrefs';
 import { getSafeLocale } from '../utils/formatters';
@@ -180,12 +181,11 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
 
   // Satèl·lit HD de la ubicació consultada: el que el menú tria en passar a HD.
   const homeHdAgency = useMemo(() => hdAgencyForPoint(lat, lon), [lat, lon]);
-  // Font d'Airmass del lloc consultat: MSG a la seva zona, el mosaic a la resta.
-  const homeAirmassSource = useMemo(() => airmassSourceForPoint(lat, lon), [lat, lon]);
-  const airmassSourceRef = useRef(homeAirmassSource);
-  useEffect(() => {
-    airmassSourceRef.current = homeAirmassSource;
-  }, [homeAirmassSource]);
+  // Font d'Airmass d'on mira el mapa (el centre): MSG a la seva zona, el mosaic a la resta. Comença per la del lloc
+  // consultat i canvia en moure el mapa (efecte 2d). Abans era sempre la del lloc: des d'Europa, en anar a Amèrica o a
+  // l'Àsia (p. ex. passant per GOES o Himawari), la imatge de MSG, que no hi arriba, deixava la capa buida.
+  const [airmassSource, setAirmassSource] = useState<AirmassSource>(() => airmassSourceForPoint(lat, lon));
+  const airmassSourceRef = useRef(airmassSource);
 
   // --- ARRANQUEN ELS NOUS HOOKS (CLEAN ARCHITECTURE) ---
 
@@ -258,9 +258,9 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   useEffect(() => {
     const state = airmassTimelineRef.current;
     const known = mapOverlays.airmass && currentFrameTimestamp !== null && (state.status === 'ready' || state.status === 'failed');
-    const target = known ? computeAirmassSlot(currentFrameTimestamp, state.timeline, state.nowSec, homeAirmassSource) : null;
+    const target = known ? computeAirmassSlot(currentFrameTimestamp, state.timeline, state.nowSec, airmassSource) : null;
     setAirmassTime(target ? formatTime(target.slot) : null);
-  }, [mapOverlays.airmass, currentFrameTimestamp, airmassTimelineVersion, homeAirmassSource, airmassTimelineRef, formatTime]);
+  }, [mapOverlays.airmass, currentFrameTimestamp, airmassTimelineVersion, airmassSource, airmassTimelineRef, formatTime]);
 
   // Masses d'aire en superfície: temperatura a 2 m del model, a l'hora del fotograma que es veu.
   const showSurfaceTemp = mapOverlays.airmass && mapOverlays.airmassSurface;
@@ -461,6 +461,28 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     if (lightningTimelineVersion + americasLightningTimelineVersion > 0) refreshLightningTimeline();
   }, [lightningTimelineVersion, americasLightningTimelineVersion, refreshLightningTimeline]);
 
+  // 2d. Font d'Airmass del centre del mapa, en acabar cada moviment (també el vol en canviar d'ubicació o en triar
+  // GOES o Himawari) i en carregar un mapa nou (pèrdua de context WebGL). Si canvia amb la capa a la vista, fora les
+  // imatges de l'altra font i es creen les de la nova.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const followCenter = () => {
+      const { lng, lat: centerLat } = map.getCenter();
+      const next = airmassSourceForPoint(centerLat, lng);
+      if (next === airmassSourceRef.current) return;
+      airmassSourceRef.current = next;
+      setAirmassSource(next);
+      if (overlaysRef.current.airmass) refreshHdTimeline();
+    };
+    map.on('moveend', followCenter);
+    map.on('load', followCenter);
+    return () => {
+      map.off('moveend', followCenter);
+      map.off('load', followCenter);
+    };
+  }, [mapRef, webglKey, refreshHdTimeline]);
+
   // 3. Play/Pause: l'animació del radar s'atura en passar al mapa de vent.
   useEffect(() => {
     if (isWind) {
@@ -624,7 +646,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
         cloudSource={getCloudSource(overlays)}
         setCloudSource={setCloudSource}
         homeHdAgency={homeHdAgency}
-        homeAirmassSource={homeAirmassSource}
+        airmassSource={airmassSource}
         baseLayers={BASE_LAYERS}
         view={view}
       />

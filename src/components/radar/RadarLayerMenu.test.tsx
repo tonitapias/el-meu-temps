@@ -41,7 +41,7 @@ function Harness({ view, initial }: { view?: RadarMenuView; initial?: Partial<Ov
       cloudSource={getCloudSource(overlays)}
       setCloudSource={setCloudSource}
       homeHdAgency="meteosat"
-      homeAirmassSource="msg"
+      airmassSource="msg"
       baseLayers={BASE_LAYERS}
       view={view}
     />

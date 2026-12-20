@@ -21,6 +21,8 @@ interface FakeMapInstance {
   lastTerrain: unknown;
   flights: Record<string, unknown>[];
   zoom: number;
+  // On mira el mapa (getCenter): per defecte, Barcelona.
+  center: { lng: number; lat: number };
   errors: string[];
   // Sufixos d'id de font (p. ex. una franja HD) que encara no han carregat.
   loading: Set<string>;
@@ -87,7 +89,8 @@ vi.mock('mapbox-gl', () => {
       if (!l) { this.errors.push(`setLayout missing ${id}`); return; }
       l.layout[k] = v;
     }
-    getCenter() { return { lng: 2.17, lat: 41.4 }; } // Barcelona
+    center = { lng: 2.17, lat: 41.4 }; // Barcelona
+    getCenter() { return this.center; }
     getZoom() { return this.zoom; }
     setFog() { this.counters.setFog++; }
     setLights() {}
@@ -1015,6 +1018,30 @@ describe('RadarMap — Aire fred en alçada (Airmass)', () => {
     expect(visibleTargets(map, 'sat-layer-', 0.3)).toEqual([]);
     expect(screen.getByRole('radio', { name: "Masses d'aire" }).getAttribute('aria-checked')).toBe('true');
     expect(screen.queryByRole('radiogroup', { name: 'Satèl·lit HD' })).toBeNull();
+    expect(screen.getByText('Aire fred, sec o càlid en alçada (Airmass), una imatge cada 15 minuts')).toBeTruthy();
+    expect(map.errors).toEqual([]);
+  });
+
+  it("segueix on mira el mapa: des de Barcelona, a Amèrica (via GOES) el mosaic, i en tornar a Europa, MSG", async () => {
+    const map = await mountRadar();
+    await press('radio', "Masses d'aire");
+    expect(airmassTargets(map)).toEqual([`hd-airmass-layer-airmassMsg-${AIRMASS_MSG_LATEST}`]);
+
+    // GOES fa volar el mapa a Amèrica; després, les masses d'aire una altra vegada.
+    await hd('GOES');
+    map.center = { lng: -95, lat: 38 };
+    await act(async () => { map.emit('moveend'); await sleep(20); });
+    await press('radio', "Masses d'aire");
+    const ring = `airmassRing-${AIRMASS_RING_LATEST}`;
+    expect(airmassTargets(map)).toEqual([`hd-airmass-layer-${ring}`]);
+    expect(ids(map, 'hd-airmass-layer-airmassMsg-')).toEqual([]);
+    expect(screen.getByText('Aire fred, sec o càlid en alçada (Airmass), una imatge cada 3 hores')).toBeTruthy();
+
+    // Amb la capa a la vista, el mapa torna cap a Europa: fora el mosaic, i MSG.
+    map.center = { lng: 10, lat: 45 };
+    await act(async () => { map.emit('moveend'); await sleep(20); });
+    expect(airmassTargets(map)).toEqual([`hd-airmass-layer-airmassMsg-${AIRMASS_MSG_LATEST}`]);
+    expect(ids(map, 'hd-airmass-layer-airmassRing-')).toEqual([]);
     expect(screen.getByText('Aire fred, sec o càlid en alçada (Airmass), una imatge cada 15 minuts')).toBeTruthy();
     expect(map.errors).toEqual([]);
   });
