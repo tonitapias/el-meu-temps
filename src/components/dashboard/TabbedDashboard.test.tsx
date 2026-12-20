@@ -67,12 +67,13 @@ const makeController = (place: { latitude: number; longitude: number }, offline 
     },
     actions: {
         setShowRadar: vi.fn(),
+        setShowWindMap: vi.fn(),
         setPlanetModal: vi.fn(),
         setSelectedDayIndex: vi.fn(),
         refreshLoadedLocation: vi.fn(),
     },
     flags: { unit: 'C', lang: 'ca', isFavorite: () => false, activeRegionalModel: null},
-    modals: { selectedDayIndex: null, showRadar: false, planetModal: null } as Record<string, unknown>,
+    modals: { selectedDayIndex: null, showRadar: false, showWindMap: false, planetModal: null } as Record<string, unknown>,
     t: TRANSLATIONS.ca,
 });
 
@@ -163,6 +164,23 @@ describe('TabbedDashboard → cap giny perdut (taula giny → pestanya)', () => 
         fireEvent.click(screen.getByRole('button', { name: 'Obre el radar' }));
         expect(controller.actions.setShowRadar).toHaveBeenCalledWith(true);
         expect(screen.getByRole('tab', { name: 'Cel' }).getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('el botó Vent obre el mapa de vent (no el radar) sense canviar de pestanya', () => {
+        const controller = makeController({ latitude: 41.39, longitude: 2.16 });
+        render(ui(controller));
+        openTab('Previsió');
+        fireEvent.click(screen.getByRole('button', { name: 'Obre el mapa de vent' }));
+        expect(controller.actions.setShowWindMap).toHaveBeenCalledWith(true);
+        expect(controller.actions.setShowRadar).not.toHaveBeenCalled();
+        expect(screen.getByRole('tab', { name: 'Previsió' }).getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('amb el mapa de vent obert, la barra també queda inert', () => {
+        const controller = makeController({ latitude: 41.39, longitude: 2.16 });
+        controller.modals = { ...controller.modals, showWindMap: true };
+        render(ui(controller));
+        expect(screen.getByRole('tablist').closest('[inert]')).not.toBeNull();
     });
 
     it('els destacats d\'Ara porten a la pestanya del seu giny (la lluna, a Cel)', async () => {

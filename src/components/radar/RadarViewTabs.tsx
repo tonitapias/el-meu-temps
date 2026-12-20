@@ -4,6 +4,9 @@
 // dies». És la diferència que importa, i abans només sortia en una insígnia del títol. És una etiqueta fixa: no diu si
 // plou («Pluja ara» semblava que ho afirmés). Són pestanyes de veritat: el lector de pantalla diu quina
 // és la triada, i amb les fletxes es passa de l'una a l'altra.
+// Des del 20/12/2026 Radar i Vent tenen cadascun el seu botó a la barra de l'app, i el modal s'obre en el mapa triat: les
+// pestanyes només surten per sota de 360 px, on el botó Vent no cap a la barra. A partir d'aquí, la capçalera porta el
+// nom del mapa obert (RadarViewTitle), amb la mateixa miniatura i la mateixa línia de quan és.
 import { useRef, type KeyboardEvent } from 'react';
 import { useTranslation } from '../../i18n';
 import type { RadarMapView } from '../RadarMap';
@@ -20,9 +23,9 @@ interface RadarViewTabsProps {
 // La segona línia (de quan és) pot ocupar dues files als mòbils de 320 px: millor que tallada.
 // Miniatures fixes (sense animació): unes taques de pluja amb els colors del radar sobre el mapa fosc, i unes línies
 // de vent sobre l'escala de colors del vent (utils/windField.ts).
-function RadarThumb() {
+function RadarThumb({ className = 'w-9 h-9' }: { className?: string }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 40 40" className="w-9 h-9 shrink-0 rounded-lg ring-1 ring-white/10">
+    <svg aria-hidden="true" viewBox="0 0 40 40" className={`${className} shrink-0 rounded-lg ring-1 ring-white/10`}>
       <rect width="40" height="40" fill="#0b1220" />
       <path d="M0 29 C8 26 13 31 21 28 S34 24 40 27" stroke="rgba(148,163,184,0.35)" strokeWidth="1" fill="none" />
       <ellipse cx="14" cy="15" rx="11" ry="7" fill="#0e7490" />
@@ -35,9 +38,9 @@ function RadarThumb() {
   );
 }
 
-function WindThumb() {
+function WindThumb({ className = 'w-9 h-9' }: { className?: string }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 40 40" className="w-9 h-9 shrink-0 rounded-lg ring-1 ring-white/10">
+    <svg aria-hidden="true" viewBox="0 0 40 40" className={`${className} shrink-0 rounded-lg ring-1 ring-white/10`}>
       <rect width="40" height="40" fill="#1d4fbf" />
       <path d="M0 14 C12 10 24 22 40 15 L40 40 L0 40 Z" fill="#0fb5c9" />
       <path d="M0 24 C12 20 24 31 40 25 L40 40 L0 40 Z" fill="#16b886" />
@@ -104,5 +107,24 @@ export function RadarViewTabs({ view, onChange, panelId, idPrefix }: RadarViewTa
         );
       })}
     </div>
+  );
+}
+
+/** El nom del mapa obert, quan no hi ha pestanyes: la miniatura, «Radar» o «Vent» i de quan és. És el títol del diàleg
+ *  (aria-labelledby del modal apunta a l'id). Sense vora ni fons, perquè no sembli un botó. */
+export function RadarViewTitle({ view, id }: { view: RadarMapView; id: string }) {
+  const { t } = useTranslation();
+  const wind = view === 'wind';
+  const Thumb = wind ? WindThumb : RadarThumb;
+  return (
+    <h3 id={id} className="min-w-0 flex items-center gap-2.5 sm:gap-3">
+      <Thumb className="w-10 h-10" />
+      <span className="min-w-0">
+        <span className="block truncate text-[17px] leading-tight font-bold text-white">{wind ? t('btnWind') : t('btnRadar')}</span>{' '}
+        <span className={`block mt-0.5 text-xs leading-snug ${wind ? 'text-emerald-300' : 'text-cyan-300'}`}>
+          {wind ? t('windTabSub', 'Previsió 6 dies') : t('radarTabSub', 'En directe')}
+        </span>
+      </span>
+    </h3>
   );
 }

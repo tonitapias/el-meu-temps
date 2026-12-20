@@ -58,6 +58,7 @@ export const DashboardModals = () => {
     const loc = weatherData.location as LocationMeta | undefined;
 
     return (
+        <>
         <Suspense fallback={null}>
             {modals.selectedDayIndex !== null && (
                 <DayDetailModal 
@@ -67,13 +68,6 @@ export const DashboardModals = () => {
                     onSelectDay={actions.setSelectedDayIndex}
                     unit={flags.unit} 
                     lang={flags.lang} 
-                />
-            )}
-            {modals.showRadar && (
-                <RadarModal 
-                    lat={loc?.latitude || 0} 
-                    lon={loc?.longitude || 0} 
-                    onClose={() => actions.setShowRadar(false)} 
                 />
             )}
             {modals.showRegionalModel && flags.activeRegionalModel && (
@@ -171,6 +165,7 @@ export const DashboardModals = () => {
                 <WindModal
                     weatherData={weatherData}
                     onClose={() => actions.setShowWindModal(false)}
+                    onOpenMap={() => actions.setShowWindMap(true)}
                     lang={flags.lang}
                 />
             )}
@@ -208,5 +203,20 @@ export const DashboardModals = () => {
             )}
             {settingsSheet}
         </Suspense>
+        {/* Radar i Vent tenen botó propi a la barra, però són el mateix modal (un sol mapa): s'obre en el mode triat.
+            Va l'últim perquè, amb la mateixa capa (z-100), quedi a sobre: el detall del vent obre el mapa per sobre seu.
+            I en un Suspense propi: la primera vegada, mentre es baixa el seu codi, el de dalt amagava i tornava a mostrar
+            el detall del vent, que en tornar bloquejava (inert) el mapa acabat d'obrir. */}
+        <Suspense fallback={null}>
+            {(modals.showRadar || modals.showWindMap) && (
+                <RadarModal
+                    lat={loc?.latitude || 0}
+                    lon={loc?.longitude || 0}
+                    initialView={modals.showWindMap ? 'wind' : 'radar'}
+                    onClose={() => { actions.setShowRadar(false); actions.setShowWindMap(false); }}
+                />
+            )}
+        </Suspense>
+        </>
     );
 };

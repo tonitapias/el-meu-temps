@@ -21,6 +21,8 @@ export function useViewState() {
     // --- 2. Estat de Modals ---
     const [selectedDayIndex, setSelectedDayIndex] = useState<number | null>(null);
     const [showRadar, setShowRadar] = useState(false);
+    // El mapa de vent: el mateix modal que el radar (RadarModal), obert en mode vent pel botó Vent de la barra.
+    const [showWindMap, setShowWindMap] = useState(false);
     const [showRegionalModel, setShowRegionalModel] = useState(false);
     const [showSolarModal, setShowSolarModal] = useState(false);
     const [showMoonModal, setShowMoonModal] = useState(false);
@@ -51,7 +53,7 @@ export function useViewState() {
 
     // --- 4. Gestió d'Historial (Back Button) ---
     // Això abans embrutava el controlador principal
-    // NOTA: showRadar ja NO passa per aquí. RadarModal.tsx gestiona el seu propi
+    // NOTA: showRadar (ni showWindMap) ja NO passa per aquí. RadarModal.tsx gestiona el seu propi
     // cicle de vida d'History API (incloent el nivell niat del menú de capes),
     // i tenir també useModalHistory aquí feia que dos sistemes independents
     // competissin pel mateix esdeveniment popstate — useModalHistory tancava
@@ -91,6 +93,7 @@ export function useViewState() {
     const modals = useMemo(() => ({
         selectedDayIndex,
         showRadar,
+        showWindMap,
         showRegionalModel,
         showSolarModal,
         showMoonModal,
@@ -108,7 +111,7 @@ export function useViewState() {
         showShareSheet,
         showSettings
     }), [
-        selectedDayIndex, showRadar, showRegionalModel, showSolarModal, showMoonModal, showStormModal, showAqiModal,
+        selectedDayIndex, showRadar, showWindMap, showRegionalModel, showSolarModal, showMoonModal, showStormModal, showAqiModal,
         showUvModal, showPressureModal, showComfortModal, showVisibilityModal, showCloudLayersModal, showSnowLevelModal,
         showWindModal, showTemperatureModal, planetModal, showShareSheet, showSettings
     ]);
@@ -129,6 +132,7 @@ export function useViewState() {
             // Setters de modals
             setSelectedDayIndex,
             setShowRadar,
+            setShowWindMap,
             setShowRegionalModel,
             setShowSolarModal,
             setShowMoonModal,

@@ -62,3 +62,32 @@ describe('useAstroModalShell — pausa del fons', () => {
     expect(() => renderHook(() => useAstroModalShell(() => {})).unmount()).not.toThrow();
   });
 });
+
+describe('useAstroModalShell — Esc', () => {
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  const press = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+  it('Esc tanca el modal', () => {
+    const dialog = document.body.appendChild(document.createElement('div'));
+    const onClose = vi.fn();
+    const { unmount } = renderHook(() => useAstroModalShell(onClose, { current: dialog }));
+    press();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it('amb un altre diàleg a sobre (aquest inert), l\'Esc no és seu', () => {
+    const wrapper = document.body.appendChild(document.createElement('div'));
+    const dialog = wrapper.appendChild(document.createElement('div'));
+    const onClose = vi.fn();
+    const { unmount } = renderHook(() => useAstroModalShell(onClose, { current: dialog }));
+    wrapper.setAttribute('inert', '');
+    press();
+    expect(onClose).not.toHaveBeenCalled();
+    wrapper.removeAttribute('inert');
+    press();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+});

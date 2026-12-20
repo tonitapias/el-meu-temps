@@ -6,18 +6,25 @@ import { afterNextPaint } from '../utils/afterNextPaint';
 import { X } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import RadarMap, { type RadarMapView } from './RadarMap';
-import { RadarViewTabs } from './radar/RadarViewTabs';
+import { RadarViewTabs, RadarViewTitle } from './radar/RadarViewTabs';
+import { useMinWidth } from './solar/useMinWidth';
+import { pushHistoryLevel, removeHistoryLevel } from '../hooks/useModalHistory';
 
 interface RadarModalProps {
   lat: number;
   lon: number;
+  /** Amb quin mapa s'obre: el botó Radar o el botó Vent de la barra de pestanyes. */
+  initialView?: RadarMapView;
   onClose: () => void;
 }
 
-export default function RadarModal({ lat, lon, onClose }: RadarModalProps) {
+export default function RadarModal({ lat, lon, initialView = 'radar', onClose }: RadarModalProps) {
   const { t } = useTranslation();
   
-  const [activeView, setActiveView] = useState<RadarMapView>('radar');
+  const [activeView, setActiveView] = useState<RadarMapView>(initialView);
+  // Per sota de 360 px la barra de pestanyes no té botó Vent (no hi cap): aquí dins hi ha les pestanyes Radar i Vent,
+  // com abans. A partir de 360 px cada mapa té el seu botó i la capçalera només diu quin és el que s'ha obert.
+  const canSwitch = !useMinWidth('(min-width: 360px)');
   // Quan s'obre el mapa de vent: la seva barra de previsió comença a l'hora en punt més propera.
   const [windOpenedAtSec, setWindOpenedAtSec] = useState(() => Date.now() / 1000);
   const changeView = useCallback((view: RadarMapView) => {
@@ -81,7 +88,17 @@ export default function RadarModal({ lat, lon, onClose }: RadarModalProps) {
   // (Esc/enrere via handleTacticalClose, botó X via handleFullClose) ja fan
   // la seva pròpia navegació ABANS de cridar onClose, així que quan aquest
   // efecte es desmunta de veritat l'historial ja és correcte.
+  // Per sobre d'un altre modal (el detall del vent obre el mapa de vent): el radar ocupa el cim de la pila de
+  // useModalHistory mentre és obert. Així l'«enrere» que el tanca no tanca també el modal de sota, que en mirar la pila
+  // veu que no és el de dalt. El radar gestiona el seu historial pel seu compte (vegeu més avall).
   useEffect(() => {
+    const level = pushHistoryLevel();
+    return () => removeHistoryLevel(level);
+  }, []);
+
+  useEffect(() => {
+    // Es torna al valor d'abans, no a '': si s'ha obert des d'un altre modal, aquest encara bloqueja l'scroll.
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
     if (window.history.state?.modalId !== 'radarLive') {
@@ -114,7 +131,7 @@ export default function RadarModal({ lat, lon, onClose }: RadarModalProps) {
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.body.style.overflow = '';
+      document.body.style.overflow = previousOverflow;
       window.removeEventListener('popstate', handlePopState);
       window.removeEventListener('keydown', handleKeyDown);
     };
@@ -151,13 +168,19 @@ export default function RadarModal({ lat, lon, onClose }: RadarModalProps) {
           <div className={`absolute -top-32 left-1/2 -translate-x-1/2 w-[150%] sm:w-3/4 h-64 bg-gradient-to-b ${isRadar ? 'from-cyan-500/20' : 'from-emerald-500/20'} to-transparent blur-[80px] transition-colors duration-700`}></div>
         </div>
 
-        {/* Capçalera d'una sola fila: les dues pestanyes (cada una diu de quan és el que s'hi veu) i tancar. Abans hi
-            havia, a més, un títol, una insígnia i un subtítol que repetien la pestanya triada; les fonts són al botó
-            d'informació del mapa. */}
+        {/* Capçalera d'una sola fila: el mapa obert (o, per sota de 360 px, les dues pestanyes; cada una diu de quan és
+            el que s'hi veu) i tancar. Abans hi havia, a més, un títol, una insígnia i un subtítol que repetien la
+            pestanya triada; les fonts són al botó d'informació del mapa. */}
         <header className="px-3 pb-2.5 pt-[max(env(safe-area-inset-top,10px),10px)] sm:px-5 sm:py-4 border-b border-white/10 flex items-center gap-2 sm:gap-3 shrink-0 z-30 bg-[#050810]/70 relative shadow-[0_4px_32px_rgba(0,0,0,0.5)]">
-          {/* Títol del diàleg per al lector de pantalla (a la vista, el diu la pestanya triada). */}
-          <h3 id="radar-modal-title" className="sr-only">{isRadar ? t('radarTitle') : t('windTitle')}</h3>
-          <RadarViewTabs view={activeView} onChange={changeView} panelId={panelId} idPrefix={tabIdPrefix} />
+          {canSwitch ? (
+            <>
+              {/* Títol del diàleg per al lector de pantalla (a la vista, el diu la pestanya triada). */}
+              <h3 id="radar-modal-title" className="sr-only">{isRadar ? t('radarTitle') : t('windTitle')}</h3>
+              <RadarViewTabs view={activeView} onChange={changeView} panelId={panelId} idPrefix={tabIdPrefix} />
+            </>
+          ) : (
+            <RadarViewTitle view={activeView} id="radar-modal-title" />
+          )}
           <button
             type="button"
             onClick={handleFullClose}
@@ -172,7 +195,12 @@ export default function RadarModal({ lat, lon, onClose }: RadarModalProps) {
           
           {/* Radar i vent són el mateix mapa (abans el vent era un iframe de Windy): canviar de pestanya no torna a
               carregar el mapa ni en fa un segon, i es veu la mateixa zona. */}
-          <div id={panelId} role="tabpanel" aria-labelledby={`${tabIdPrefix}-${activeView}`} className="absolute inset-0 z-20">
+          <div
+            id={panelId}
+            role={canSwitch ? 'tabpanel' : undefined}
+            aria-labelledby={canSwitch ? `${tabIdPrefix}-${activeView}` : undefined}
+            className="absolute inset-0 z-20"
+          >
              {mapReady && (
                <RadarMap
                  lat={lat}
