@@ -3,6 +3,8 @@
 // a dins, el títol, una línia de sota i la fletxa. Va néixer a «Compara els models» (Previsió, 04/12/2026); el fan servir
 // també «Hora a hora · AROME HD» (peu de l'evolució horària d'Ara) i «Tot el detall» (Més enllà del teu cel, a Cel), perquè
 // les tres portes a un detall gran es reconeguin igual. Abans aquestes dues eren un enllaç de text cian a la dreta del peu.
+// El to verd (`tone="emerald"`) és el del botó Vent de la barra: el fa servir «Mapa de vent», al detall del vent, que obre
+// el mateix mapa (20/12/2026).
 import React, { useId } from 'react';
 import { ChevronRight } from 'lucide-react';
 
@@ -17,10 +19,26 @@ interface DetailButtonProps {
   thumb?: React.ReactNode;
   onClick: () => void;
   className?: string;
+  /** Índigo (el del Radar, per defecte) o verd (el del Vent). */
+  tone?: 'indigo' | 'emerald';
 }
 
-export const DetailButton: React.FC<DetailButtonProps> = ({ title, titleNode, sub, thumb, onClick, className = '' }) => {
+const TONES = {
+  indigo: {
+    button: 'border-indigo-500/[0.35] bg-indigo-500/[0.12] hover:bg-indigo-500/20 focus-visible:ring-indigo-400/70',
+    title: 'text-indigo-50',
+    sub: 'text-indigo-300',
+  },
+  emerald: {
+    button: 'border-emerald-500/[0.35] bg-emerald-500/[0.12] hover:bg-emerald-500/20 focus-visible:ring-emerald-400/70',
+    title: 'text-emerald-50',
+    sub: 'text-emerald-300',
+  },
+} as const;
+
+export const DetailButton: React.FC<DetailButtonProps> = ({ title, titleNode, sub, thumb, onClick, className = '', tone = 'indigo' }) => {
   const subId = useId();
+  const css = TONES[tone];
   return (
     <button
       type="button"
@@ -28,7 +46,7 @@ export const DetailButton: React.FC<DetailButtonProps> = ({ title, titleNode, su
       aria-haspopup="dialog"
       aria-label={title}
       aria-describedby={sub ? subId : undefined}
-      className={`flex min-h-[58px] w-full items-center gap-3 rounded-2xl border border-indigo-500/[0.35] bg-indigo-500/[0.12] py-2 pr-3.5 text-left transition-colors hover:bg-indigo-500/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70 ${thumb ? 'pl-3.5 min-[360px]:pl-2.5' : 'pl-3.5'} ${className}`}
+      className={`flex min-h-[58px] w-full items-center gap-3 rounded-2xl border py-2 pr-3.5 text-left transition-colors focus:outline-none focus-visible:ring-2 ${css.button} ${thumb ? 'pl-3.5 min-[360px]:pl-2.5' : 'pl-3.5'} ${className}`}
     >
       {thumb && (
         <span aria-hidden="true" className="hidden shrink-0 overflow-hidden rounded-[9px] bg-[#05070d]/60 min-[360px]:block">
@@ -36,10 +54,10 @@ export const DetailButton: React.FC<DetailButtonProps> = ({ title, titleNode, su
         </span>
       )}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-[15px] font-semibold text-indigo-50">{titleNode ?? title}</span>
-        {sub && <span id={subId} className="text-xs text-indigo-300">{sub}</span>}
+        <span className={`text-[15px] font-semibold ${css.title}`}>{titleNode ?? title}</span>
+        {sub && <span id={subId} className={`text-xs ${css.sub}`}>{sub}</span>}
       </span>
-      <ChevronRight className="h-[18px] w-[18px] shrink-0 text-indigo-300" aria-hidden="true" />
+      <ChevronRight className={`h-[18px] w-[18px] shrink-0 ${css.sub}`} aria-hidden="true" />
     </button>
   );
 };

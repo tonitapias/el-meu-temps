@@ -5,6 +5,8 @@
 // ratxes superposades) i una franja de fletxes de direcció per veure com gira el vent en el
 // temps. Reutilitza hourly.wind_speed_10m/wind_direction_10m/wind_gusts_10m, ja demanats a
 // Open-Meteo — cap crida de xarxa nova.
+// «Mapa de vent» (20/12/2026): sota l'avís de ratxes, el botó que obre el mapa de vent (el mateix del botó Vent de la
+// barra) per sobre d'aquest detall; en tancar el mapa, es torna aquí.
 import { useState, useRef, useMemo, memo } from 'react';
 import { X, Wind, Navigation2, Zap, CloudOff } from 'lucide-react';
 import { ExtendedWeatherData } from '../types/weatherLogicTypes';
@@ -20,12 +22,16 @@ import { getBeaufort } from '../utils/beaufort';
 import { windArrowRotation } from '../utils/windDial';
 import { niceTicks } from '../utils/chartTicks';
 import { ChartGridLines, ChartTickLabels } from './widgets/ChartTicks';
+import { DetailButton } from './DetailButton';
+import { MAP_THUMB_BG, WindMapThumb } from './radar/MapThumbs';
 
 const { WIND } = WEATHER_THRESHOLDS;
 
 interface WindModalProps {
   weatherData: ExtendedWeatherData;
   onClose: () => void;
+  /** Obre el mapa de vent per sobre del detall. Sense, no hi ha botó. */
+  onOpenMap?: () => void;
   lang?: Language;
 }
 
@@ -40,6 +46,7 @@ const T: Record<Language, Record<string, string>> = {
     noWindow: 'Sense ratxes fortes previstes en 48h', in_: "D'aquí a", now: 'ARA', hoursShort: 'h',
     maxGust: 'Ratxa Màx. 48h', avgSpeed: 'Vel. Mitjana 48h', dominantDir: 'Direcció Dominant',
     at_: 'a les', legendSpeed: 'Velocitat', legendGusts: 'Ratxes', kmh: 'km/h',
+    mapTitle: 'Mapa de vent', mapSub: 'Com bufa al voltant · previsió 6 dies',
   },
   es: {
     title: 'VIENTO', subtitle: 'Velocidad, Dirección y Rachas', noData: 'DATOS INSUFICIENTES',
@@ -48,6 +55,7 @@ const T: Record<Language, Record<string, string>> = {
     noWindow: 'Sin rachas fuertes previstas en 48h', in_: 'Dentro de', now: 'AHORA', hoursShort: 'h',
     maxGust: 'Racha Máx. 48h', avgSpeed: 'Vel. Media 48h', dominantDir: 'Dirección Dominante',
     at_: 'a las', legendSpeed: 'Velocidad', legendGusts: 'Rachas', kmh: 'km/h',
+    mapTitle: 'Mapa de viento', mapSub: 'Cómo sopla alrededor · previsión 6 días',
   },
   en: {
     title: 'WIND', subtitle: 'Speed, Direction and Gusts', noData: 'INSUFFICIENT DATA',
@@ -56,6 +64,7 @@ const T: Record<Language, Record<string, string>> = {
     noWindow: 'No strong gusts expected in 48h', in_: 'In', now: 'NOW', hoursShort: 'h',
     maxGust: 'Max Gust 48h', avgSpeed: 'Avg Speed 48h', dominantDir: 'Dominant Direction',
     at_: 'at', legendSpeed: 'Speed', legendGusts: 'Gusts', kmh: 'km/h',
+    mapTitle: 'Wind map', mapSub: 'How it blows around you · 6-day forecast',
   },
   fr: {
     title: 'VENT', subtitle: 'Vitesse, Direction et Rafales', noData: 'DONNÉES INSUFFISANTES',
@@ -64,6 +73,7 @@ const T: Record<Language, Record<string, string>> = {
     noWindow: 'Aucune rafale forte prévue sous 48h', in_: 'Dans', now: 'MAINTENANT', hoursShort: 'h',
     maxGust: 'Rafale Max. 48h', avgSpeed: 'Vit. Moyenne 48h', dominantDir: 'Direction Dominante',
     at_: 'à', legendSpeed: 'Vitesse', legendGusts: 'Rafales', kmh: 'km/h',
+    mapTitle: 'Carte du vent', mapSub: 'Comment il souffle autour · prévision 6 jours',
   },
 };
 
@@ -87,7 +97,7 @@ const getSafe = (arr: (number | null)[] | undefined, idx: number): number | null
 
 const CHART_W = 400, CHART_H = 160, TOP_Y = 12, BOTTOM_Y = 140;
 
-export default function WindModal({ weatherData, onClose, lang = 'ca' }: WindModalProps) {
+export default function WindModal({ weatherData, onClose, onOpenMap, lang = 'ca' }: WindModalProps) {
   const safeLang: Language = T[lang] ? lang : 'ca';
   const t = T[safeLang];
 
@@ -385,6 +395,17 @@ export default function WindModal({ weatherData, onClose, lang = 'ca' }: WindMod
                 )}
               </div>
             </div>
+
+            {/* El mapa de vent: com bufa al voltant del lloc, i com canviarà. S'obre per sobre d'aquest detall. */}
+            {onOpenMap && (
+              <DetailButton
+                tone="emerald"
+                title={t.mapTitle}
+                sub={t.mapSub}
+                thumb={<span className={`${MAP_THUMB_BG} h-[34px] w-12`}><WindMapThumb /></span>}
+                onClick={onOpenMap}
+              />
+            )}
 
             {/* GRÀFIC D'EVOLUCIÓ (scrubbable) + franja de direcció */}
             <div className="relative rounded-2xl border border-white/5 astro-card-fill p-4 overflow-hidden">

@@ -1,8 +1,21 @@
 # Registre de canvis
 
-Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.81.0...v3.82.0](https://github.com/tonitapias/meteoai/compare/v3.81.0...v3.82.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
+Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.82.0...v3.83.0](https://github.com/tonitapias/meteoai/compare/v3.82.0...v3.83.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
 
 Les seccions «Millores publicades entre la vX i la vY» recullen el que es va publicar sense canviar de versió. Les de la v3.26.0 i la v3.9.9, al final, són les notes de les primeres *releases*, tal com es van escriure.
+
+## 🍃 Novetats de la v3.83.0: el Vent, a la barra de pestanyes
+
+- **El Vent, amb botó propi.** El mapa de vent era una pestanya dins del radar; ara té el seu botó a la barra, al costat del Radar i en verd, amb una miniatura de línies de corrent i, a l'ordinador, la línia «Previsió 6 dies». Tots dos obren el mateix mapa, cadascun en el seu mode, i la capçalera diu quin és: «Radar · En directe» o «Vent · Previsió 6 dies».
+- **Els mòbils petits no s'atapeeixen.** Per sota de 360 px d'amplada no hi caben sis botons: la barra hi porta només el Radar, i el mapa hi té les pestanyes Radar i Vent de sempre.
+- **Del detall del vent, al mapa.** Al modal del giny Vent, sota la pròxima ratxa forta, el botó «Mapa de vent» obre el mapa per sobre del detall. La X, l'Esc o l'«enrere» del mòbil el tanquen i tornes al detall, no al tauler.
+- **Les pestanyes, de la mateixa família que els mapes.** Ara, Previsió, Detall i Cel porten la icona dins d'una pantalleta amb la quadrícula de les miniatures del Radar i el Vent, i la de la pestanya triada s'encén. Els noms queden a la mateixa línia que «Radar» i «Vent» (abans, 4 px més amunt) i la barra fa la mateixa alçada.
+- Als quatre idiomes.
+
+## 🛠️ Millores publicades entre la v3.82.0 i la v3.83.0
+
+- **El mapa de vent i el de temperatura avisen mentre carreguen.** Llegir una zona o una hora nova triga uns segons i el mapa es quedava buit sense dir res. Ara, si passa de 0,6 s, una targeta a dalt del mapa diu què es carrega («Carregant el vent…», amb el dia i l'hora o el model), i la llegenda hi posa «carregant…» en lloc d'un model i una hora que encara no es veuen.
+- **Un toc a la temperatura mentre carrega diu «Carregant…», no «Sense dades».** El valor surt sol quan arriben les dades, sense tornar a tocar.
 
 ## 🌬️ Novetats de la v3.82.0: el mapa de vent, propi, i el valor de cada punt
 

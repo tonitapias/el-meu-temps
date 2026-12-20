@@ -449,6 +449,7 @@ export const TabbedDashboard = () => {
             mounted={mounted}
             onSelect={select}
             onRadar={() => actions.setShowRadar(true)}
+            onWind={() => actions.setShowWindMap(true)}
             strings={t.tabs}
             placement={isDesktop ? 'top' : 'bottom'}
             inert={modalOpen}

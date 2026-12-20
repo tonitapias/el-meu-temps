@@ -16,5 +16,10 @@ describe('useViewState → modals', () => {
     act(() => result.current.actions.setShowRadar(true));
     expect(result.current.state.modals).not.toBe(first);
     expect(result.current.state.modals.showRadar).toBe(true);
+
+    const withRadar = result.current.state.modals;
+    act(() => result.current.actions.setShowWindMap(true));
+    expect(result.current.state.modals).not.toBe(withRadar);
+    expect(result.current.state.modals.showWindMap).toBe(true);
   });
 });

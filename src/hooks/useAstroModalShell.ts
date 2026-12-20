@@ -55,11 +55,17 @@ export const useAstroModalShell = (onClose: () => void, dialogRef?: RefObject<HT
 
   useEffect(() => pauseBackgroundAnimations(), []);
 
+  // Amb un altre diàleg a sobre (el detall del vent obre el mapa de vent), aquest queda inert (useDialogFocus del de
+  // dalt) i l'Esc és del de dalt: si no, una sola Esc els tancava tots dos.
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') handleClose(); };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (dialogRef?.current?.closest('[inert]')) return;
+      handleClose();
+    };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleClose]);
+  }, [handleClose, dialogRef]);
 
   const [now, setNow] = useState<Date>(() => new Date());
   useEffect(() => {
