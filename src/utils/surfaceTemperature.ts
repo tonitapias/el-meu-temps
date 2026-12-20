@@ -1,5 +1,5 @@
 // src/utils/surfaceTemperature.ts
-// Capa «Temperatura»: la temperatura a 2 m dels models (o la de 500 hPa, vegeu TempLevel), dibuixada al mapa del
+// Capa «Temperatura»: la temperatura a 2 m dels models (o la de 850 o 500 hPa, vegeu TempLevel), dibuixada al mapa del
 // radar. Les dades són els
 // fitxers .om que Open-Meteo publica al seu dipòsit obert d'AWS (sense quota de l'API, CORS obert). Aquí hi ha
 // només la part pura: quin model, quin fitxer, quina hora i quins colors. La capa és a
@@ -51,20 +51,28 @@ export interface SurfaceTempModels {
 }
 
 /*
- * Nivell de la capa: la temperatura a 2 m («En superfície») o la de 500 hPa («En alçada», uns 5.500 m), on es veuen
- * els embossaments d'aire fred. La de 500 hPa només la té l'ECMWF de 0,25°: ni el de 9 km ni els HD de l'app tenen
- * nivells de pressió al dipòsit, i a aquesta alçada el camp és tan suau que 25 km n'hi ha prou. És al mateix fitxer
- * que les isohipses de 500 hPa (utils/isobars.ts).
+ * Nivell de la capa: la temperatura a 2 m («En superfície»), la de 850 hPa («mid», uns 1.500 m) o la de 500 hPa
+ * («upper», uns 5.500 m).
+ * - A 850 hPa es veu la massa d'aire que arriba, sense el dia i la nit ni les inversions de les valls: és la dels
+ *   fronts, la de la cota de neu i la de les onades de calor.
+ * - A 500 hPa es veuen els embossaments d'aire fred.
+ * Tots dos nivells només els té l'ECMWF de 0,25°: ni el de 9 km ni els HD de l'app tenen nivells de pressió al
+ * dipòsit, i en alçada el camp és prou suau perquè 25 km n'hi hagi prou. Són al mateix fitxer que les isohipses de
+ * 500 hPa (utils/isobars.ts).
  */
-export type TempLevel = 'surface' | 'upper';
+export type TempLevel = 'surface' | 'mid' | 'upper';
 export const TEMP_LEVEL_VARIABLE: Record<TempLevel, string> = {
   surface: 'temperature_2m',
+  mid: 'temperature_850hPa',
   upper: 'temperature_500hPa'
 };
 
+/** Nivell de pressió de cada nivell en alçada, per a la llegenda i el valor d'un punt («850 hPa»). */
+export const TEMP_LEVEL_HPA: Partial<Record<TempLevel, number>> = { mid: 850, upper: 500 };
+
 /** Models de la capa per al lloc consultat: els globals sempre, i l'HD de l'app si n'hi ha i se sap llegir. */
 export const surfaceTempModelsFor = (lat: number, lon: number, level: TempLevel = 'surface'): SurfaceTempModels => {
-  if (level === 'upper') {
+  if (level !== 'surface') {
     return { global: COARSE_GLOBAL_SURFACE_TEMP_MODEL, coarse: COARSE_GLOBAL_SURFACE_TEMP_MODEL, hd: null };
   }
   const regional = selectRegionalModel(lat, lon);
@@ -169,8 +177,29 @@ export const UPPER_TEMP_STOPS: ReadonlyArray<{ celsius: number; color: string }>
   { celsius: -2, color: '#be123c' }
 ];
 
+/*
+ * A 850 hPa fa uns 8 o 10 graus menys que a terra, i el que s'hi mira és a prop del 0 (la neu) i dels 20 °C (la calor).
+ * Els mateixos colors, en el mateix ordre, un cada 6 graus de -30 a 30, amb el 0 al verd: -6 °C, cian (neu a cotes
+ * baixes); -12, blau, i de -18 avall, indi i lila (les irrupcions d'aire àrtic); 12 °C, ambre; 18, taronja; 24,
+ * vermell, i 30, el granat de les onades de calor més fortes. Tampoc hi ha magenta.
+ */
+export const MID_TEMP_STOPS: ReadonlyArray<{ celsius: number; color: string }> = [
+  { celsius: -30, color: '#4c1d95' },
+  { celsius: -24, color: '#7c3aed' },
+  { celsius: -18, color: '#6366f1' },
+  { celsius: -12, color: '#3b82f6' },
+  { celsius: -6, color: '#06b6d4' },
+  { celsius: 0, color: '#10b981' },
+  { celsius: 6, color: '#a3e635' },
+  { celsius: 12, color: '#fbbf24' },
+  { celsius: 18, color: '#f97316' },
+  { celsius: 24, color: '#ef4444' },
+  { celsius: 30, color: '#be123c' }
+];
+
 const STOPS: Record<TempLevel, ReadonlyArray<{ celsius: number; color: string }>> = {
   surface: SURFACE_TEMP_STOPS,
+  mid: MID_TEMP_STOPS,
   upper: UPPER_TEMP_STOPS
 };
 
@@ -197,9 +226,11 @@ export const surfaceTempRgb = (celsius: number, level: TempLevel = 'surface'): [
 };
 
 // Interval que cobreix l'escala de la biblioteca a cada nivell (més enllà, el color de l'extrem). A 500 hPa, el fred
-// de Sibèria i de l'Antàrtida arriba a -55 °C, i els tròpics no passen gaire de 0 °C.
+// de Sibèria i de l'Antàrtida arriba a -55 °C, i els tròpics no passen gaire de 0 °C. A 850 hPa, de -40 °C a l'hivern
+// siberià a 34 °C damunt del Sàhara a l'estiu.
 const SCALE_RANGE: Record<TempLevel, { min: number; max: number }> = {
   surface: { min: -30, max: 46 },
+  mid: { min: -40, max: 36 },
   upper: { min: -56, max: 2 }
 };
 const SCALE_STEP = 0.5;
@@ -218,9 +249,11 @@ export const surfaceTempColorScale = (level: TempLevel = 'surface') => {
   return { type: 'rgba' as const, unit: '°C', min, max, colors };
 };
 
-// Llegenda: degradat amb les marques que es llegeixen. A 2 m, de -20 a 40 °C; a 500 hPa, de -45 a -5 °C.
+// Llegenda: degradat amb les marques que es llegeixen. A 2 m, de -20 a 40 °C; a 850 hPa, de -20 a 30 °C; a 500 hPa,
+// de -45 a -5 °C.
 export const TEMP_LEGEND: Record<TempLevel, { min: number; max: number; ticks: readonly number[] }> = {
   surface: { min: -20, max: 40, ticks: [-20, -10, 0, 10, 20, 30, 40] },
+  mid: { min: -20, max: 30, ticks: [-20, -10, 0, 10, 20, 30] },
   upper: { min: -45, max: -5, ticks: [-45, -35, -25, -15, -5] }
 };
 export const SURFACE_TEMP_LEGEND_MIN = TEMP_LEGEND.surface.min;

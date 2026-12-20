@@ -15,6 +15,7 @@ import {
   getBlackMarbleUrl,
   getCloudSource,
   hdAgencyForPoint,
+  tempLevelOf,
   airmassSourceForPoint,
   computeAirmassSlot,
   type AirmassSource,
@@ -44,9 +45,10 @@ import { useAirmassTimeline, useAmericasLightningTimeline, useGibsTimeline, useH
 import { useSurfaceTemperature } from '../hooks/radar/useSurfaceTemperature';
 import { useIsobars } from '../hooks/radar/useIsobars';
 import { useColdCores } from '../hooks/radar/useColdCores';
+import { useIsotherms } from '../hooks/radar/useIsotherms';
 import { useWindField, useWindTimeline } from '../hooks/radar/useWindField';
 import { isobarThemeFor } from '../utils/isobars';
-import type { TempLevel } from '../utils/surfaceTemperature';
+import { TEMP_LEVEL_HPA, type TempLevel } from '../utils/surfaceTemperature';
 import { windViewOverlays } from '../utils/windField';
 import type { MapProbeKind, MapProbeValue } from '../utils/mapProbe';
 import { MapProbe } from './radar/MapProbe';
@@ -265,9 +267,9 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     setAirmassTime(target ? formatTime(target.slot) : null);
   }, [mapOverlays.airmass, currentFrameTimestamp, airmassTimelineVersion, airmassSource, airmassTimelineRef, formatTime]);
 
-  // Temperatura del model, a l'hora del fotograma que es veu: a 2 m o, «En alçada», a 500 hPa.
+  // Temperatura del model, a l'hora del fotograma que es veu: a 2 m o, en alçada, a 850 o a 500 hPa.
   const showSurfaceTemp = mapOverlays.airmass && mapOverlays.airmassSurface;
-  const tempLevel: TempLevel = mapOverlays.temperatureUpper ? 'upper' : 'surface';
+  const tempLevel: TempLevel = tempLevelOf(mapOverlays);
   // Amb la temperatura en superfície, el radar de LibreWXR es pinta amb la rampa de sobre la temperatura
   // (useRadarAnimation); RainViewer no la pot servir i hi continua amb la seva paleta.
   const radarPalette = radarData && /rainviewer\.com/i.test(radarData.host) ? 'rainviewer'
@@ -324,6 +326,15 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     styleReadyRef,
     webglKey,
     enabled: showSurfaceTemp && tempLevel === 'upper',
+    frameTimestamp: currentFrameTimestamp,
+    unit: tempUnit
+  });
+  // Amb la temperatura a 850 hPa, les isotermes de 0 i -5 °C (la neu) i de 20 °C (la calor).
+  useIsotherms({
+    mapRef,
+    styleReadyRef,
+    webglKey,
+    enabled: showSurfaceTemp && tempLevel === 'mid',
     frameTimestamp: currentFrameTimestamp,
     unit: tempUnit
   });
@@ -605,7 +616,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
           surfaceTempTime={surfaceTemp.validSec !== null ? formatTime(surfaceTemp.validSec) : null}
           surfaceTempState={surfaceTemp.state}
           surfaceTempLoading={surfaceTempLoading}
-          surfaceTempUpper={tempLevel === 'upper'}
+          surfaceTempLevel={tempLevel}
           showIsobars={mapOverlays.isobars}
           isobarStep={isobars.step}
           isobarUpper={isobars.level === 'upper'}
@@ -640,7 +651,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
           // El vent: l'hora que es llegeix (el model surt quan ja hi és); la temperatura: el model i l'hora que vindran.
           ? (windAtSec !== undefined ? `${forecastDayLabel(windAtSec, windOpenedAtSec, lang, t('today'), t('tomorrow'))} · ${formatTime(windAtSec)}` : null)
           : surfaceTemp.label && surfaceTemp.validSec !== null
-            ? `${tempLevel === 'upper' ? '500 hPa · ' : ''}${surfaceTemp.label} · ${formatTime(surfaceTemp.validSec)}`
+            ? `${TEMP_LEVEL_HPA[tempLevel] ? `${TEMP_LEVEL_HPA[tempLevel]} hPa · ` : ''}${surfaceTemp.label} · ${formatTime(surfaceTemp.validSec)}`
             : null}
       />
 

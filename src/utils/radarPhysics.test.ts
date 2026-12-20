@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeAirmassSlot, airmassSourceForPoint, AirmassLatestSchema, HD_VARIANTS, computeMeteosatSlot, computeGibsSlot, computeLightningSlots, computeAmericasLightningSlots, GibsTimelineSchema, HdTimelineSchema, HD_BOUNDS, LightningLatestSchema, getNasaFiresWmsUrl, hdAgencyForPoint, getCloudSource, radarOpeningZoom } from './radarPhysics';
+import { computeAirmassSlot, airmassSourceForPoint, AirmassLatestSchema, HD_VARIANTS, computeMeteosatSlot, computeGibsSlot, computeLightningSlots, computeAmericasLightningSlots, GibsTimelineSchema, HdTimelineSchema, HD_BOUNDS, LightningLatestSchema, getNasaFiresWmsUrl, hdAgencyForPoint, getCloudSource, radarOpeningZoom, tempLevelOf, pressureTempMaxZoom, hasUpperTemperature } from './radarPhysics';
 
 // Franges de la capa HD: Meteosat amb hores pròpies (MTG cada 10 min, MSG de
 // reserva cada 15) i GOES/Himawari amb les franges de GIBS (cada 10 min).
@@ -190,7 +190,7 @@ describe('hdAgencyForPoint', () => {
 });
 
 describe('getCloudSource', () => {
-  const base = { precip: true, satIR: false, hdGoes: false, hdMeteosat: false, hdHimawari: false, night: true, labels: false, nasaReal: false, nasaFires: false, terrain3D: false, lightning: true, hdColour: false, airmass: false, airmassSurface: false, temperatureUpper: false, isobars: false, isobarsUpper: false };
+  const base = { precip: true, satIR: false, hdGoes: false, hdMeteosat: false, hdHimawari: false, night: true, labels: false, nasaReal: false, nasaFires: false, terrain3D: false, lightning: true, hdColour: false, airmass: false, airmassSurface: false, temperatureUpper: false, temperatureMid: false, isobars: false, isobarsUpper: false };
   it('llegeix la font de núvols dels booleans', () => {
     expect(getCloudSource(base)).toBe('none');
     expect(getCloudSource({ ...base, satIR: true })).toBe('global');
@@ -200,7 +200,7 @@ describe('getCloudSource', () => {
     expect(getCloudSource({ ...base, airmass: true })).toBe('airmass');
   });
 
-  it("el radar s'obre a z7, a z5 amb un satèl·lit HD o les masses d'aire d'alçada, i a z4 amb la temperatura a 500 hPa", () => {
+  it("el radar s'obre a z7, a z5 amb un satèl·lit HD, les masses d'aire d'alçada o la temperatura a 850 hPa, i a z4 amb la de 500 hPa", () => {
     expect(radarOpeningZoom(base)).toBe(7);
     expect(radarOpeningZoom({ ...base, satIR: true, nasaReal: true })).toBe(7);
     expect(radarOpeningZoom({ ...base, hdMeteosat: true })).toBe(5);
@@ -214,6 +214,24 @@ describe('getCloudSource', () => {
     // El nivell desat no compta si la temperatura no és la capa triada.
     expect(radarOpeningZoom({ ...base, satIR: true, temperatureUpper: true })).toBe(7);
     expect(radarOpeningZoom({ ...base, airmass: true, temperatureUpper: true })).toBe(5);
+    // La de 850 hPa: la mateixa graella de 25 km, amb fronts de centenars de km.
+    expect(radarOpeningZoom({ ...base, airmass: true, airmassSurface: true, temperatureMid: true })).toBe(5);
+    expect(radarOpeningZoom({ ...base, satIR: true, temperatureMid: true })).toBe(7);
+  });
+
+  it('el nivell de la temperatura: 500 hPa, 850 hPa o 2 m', () => {
+    expect(tempLevelOf(base)).toBe('surface');
+    expect(tempLevelOf({ ...base, temperatureMid: true })).toBe('mid');
+    expect(tempLevelOf({ ...base, temperatureUpper: true })).toBe('upper');
+    // Si per algun motiu hi fossin tots dos, mana el de 500 hPa (el que hi havia abans).
+    expect(tempLevelOf({ ...base, temperatureUpper: true, temperatureMid: true })).toBe('upper');
+    const temp = { ...base, airmass: true, airmassSurface: true };
+    expect(pressureTempMaxZoom(temp)).toBeNull();
+    expect(pressureTempMaxZoom({ ...temp, temperatureMid: true })).toBe(5);
+    expect(pressureTempMaxZoom({ ...temp, temperatureUpper: true })).toBe(4);
+    expect(pressureTempMaxZoom({ ...base, temperatureUpper: true })).toBeNull();
+    expect(hasUpperTemperature({ ...temp, temperatureMid: true })).toBe(false);
+    expect(hasUpperTemperature({ ...temp, temperatureUpper: true })).toBe(true);
   });
 });
 

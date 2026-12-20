@@ -92,6 +92,12 @@ vi.mock('mapbox-gl', () => {
     center = { lng: 2.17, lat: 41.4 }; // Barcelona
     getCenter() { return this.center; }
     getZoom() { return this.zoom; }
+    // Vista al voltant del centre (la temperatura i les isotermes llegeixen la zona que es veu).
+    getBounds() {
+      const half = 2.5 * 2 ** (7 - this.zoom);
+      const { lng, lat } = this.center;
+      return { getWest: () => lng - half, getEast: () => lng + half, getSouth: () => lat - half / 2, getNorth: () => lat + half / 2 };
+    }
     setFog() { this.counters.setFog++; }
     setLights() {}
     setTerrain(t: unknown) { this.counters.setTerrain++; this.lastTerrain = t; }
@@ -368,6 +374,27 @@ describe('RadarMap', () => {
     map.zoom = 4;
     map.flights.length = 0;
     await press('radio', "Masses d'aire");
+    expect(map.flights).toEqual([]);
+  });
+
+  it("la temperatura en alçada s'allunya: a 850 hPa fins a z5 i a 500 hPa fins a z4; en superfície no es mou", async () => {
+    const map = await mountRadar();
+    map.flights.length = 0;
+    await press('radio', 'Temperatura');
+    expect(map.flights).toEqual([]);
+
+    await press('radio', '850 hPa uns 1.500 m');
+    expect(map.flights).toEqual([{ zoom: 5, pitch: 0, speed: 1.4, essential: true }]);
+
+    map.zoom = 5;
+    map.flights.length = 0;
+    await press('radio', '500 hPa uns 5.500 m');
+    expect(map.flights).toEqual([{ zoom: 4, pitch: 0, speed: 1.4, essential: true }]);
+
+    // De 500 a 850 hPa des de z4, ja es veu bé: no cal moure's.
+    map.zoom = 4;
+    map.flights.length = 0;
+    await press('radio', '850 hPa uns 1.500 m');
     expect(map.flights).toEqual([]);
   });
 

@@ -59,6 +59,18 @@ describe('radarLayerPrefs', () => {
     expect(countActiveLayers(o)).toBe(countActiveLayers({ ...o, temperatureUpper: false }));
   });
 
+  it('el de 850 hPa també es recorda; amb una preferència desada abans que existís, és la de 2 m', () => {
+    saveRadarLayers('sat_optic', { ...DEFAULT_OVERLAYS, satIR: false, airmass: true, airmassSurface: true, temperatureMid: true });
+    const o = loadRadarLayers(...BCN).overlays;
+    expect([o.temperatureMid, o.temperatureUpper]).toEqual([true, false]);
+    expect(countActiveLayers(o)).toBe(countActiveLayers({ ...o, temperatureMid: false }));
+    // Desat amb la v3.85.0, sense el camp: com abans.
+    const saved = JSON.parse(localStorage.getItem(RADAR_LAYERS_KEY)!);
+    delete saved.temperatureMid;
+    localStorage.setItem(RADAR_LAYERS_KEY, JSON.stringify(saved));
+    expect(loadRadarLayers(...BCN).overlays.temperatureMid).toBe(false);
+  });
+
   it('les isobares es recorden', () => {
     saveRadarLayers('dark', { ...DEFAULT_OVERLAYS, isobars: true });
     expect(loadRadarLayers(...BCN).overlays.isobars).toBe(true);

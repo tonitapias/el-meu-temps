@@ -99,7 +99,7 @@ describe('RadarLegend — temperatura', () => {
   });
 
   it("a 500 hPa: el nivell, l'escala de -45 a -5 i què s'hi busca", () => {
-    render(<RadarLegend showPrecip={false} showLightning={false} showSurfaceTemp surfaceTempUpper surfaceTempModel="ECMWF" surfaceTempTime="21:00" surfaceTempState="ready" />);
+    render(<RadarLegend showPrecip={false} showLightning={false} showSurfaceTemp surfaceTempLevel="upper" surfaceTempModel="ECMWF" surfaceTempTime="21:00" surfaceTempState="ready" />);
     fireEvent.click(screen.getByRole('button', { expanded: false }));
     const legend = screen.getByTestId('surface-temp-legend');
     expect(legend).toHaveTextContent('Temperatura a 500 hPa· ECMWF · 21:00');
@@ -107,5 +107,18 @@ describe('RadarLegend — temperatura', () => {
     expect(legend).toHaveTextContent("Un nucli tancat de blau o lila és un embossament d'aire fred; el número, la temperatura del centre");
     expect(legend).not.toHaveTextContent('2 m');
     expect(legend).not.toHaveTextContent('no una mesura');
+    expect(screen.queryByTestId('isotherms-legend')).toBeNull();
+  });
+
+  it("a 850 hPa: el nivell, l'escala de -20 a 30, què diu cada isoterma i que damunt de les serralades és extrapolat", () => {
+    render(<RadarLegend showPrecip={false} showLightning={false} showSurfaceTemp surfaceTempLevel="mid" surfaceTempModel="ECMWF" surfaceTempTime="18:00" surfaceTempState="ready" />);
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+    const legend = screen.getByTestId('surface-temp-legend');
+    expect(legend).toHaveTextContent('Temperatura a 850 hPa· ECMWF · 18:00');
+    expect(legend).toHaveTextContent('-20-100102030');
+    expect(screen.getByTestId('isotherms-legend')).toHaveTextContent('Isotermes-5 °Cneu a cotes baixes0 °Cneu cap als 1.000–1.300 m20 °Ccalor forta');
+    expect(legend).toHaveTextContent('Damunt de les serralades altes, el 850 hPa queda sota terra i el valor hi és extrapolat');
+    expect(legend).not.toHaveTextContent('500 hPa');
+    expect(legend).not.toHaveTextContent('embossament');
   });
 });

@@ -2,7 +2,7 @@
 // Capa «Temperatura»: temperatura a 2 m del model, sota les línies de costa i el radar (al lloc de l'Airmass). Dues
 // capes per hora: el global (ECMWF) a sota i, si el lloc consultat en té, l'HD de l'app a sobre. L'hora és la del
 // model més propera al fotograma que es veu. En canviar d'hora, la nova es carrega amagada i només substitueix
-// l'anterior quan ja és a punt: el mapa no es queda mai en blanc. «En alçada», la de 500 hPa: només l'ECMWF de 0,25°
+// l'anterior quan ja és a punt: el mapa no es queda mai en blanc. En alçada, la de 850 o 500 hPa: només l'ECMWF de 0,25°
 // (TempLevel, a utils/surfaceTemperature.ts), amb la seva paleta. En canviar de nivell, en canvi, el d'abans s'amaga
 // de seguida: dos nivells no es barregen mai.
 // La biblioteca d'Open-Meteo (lector .om en WebAssembly + workers) es baixa només el primer cop que s'activa.
@@ -34,13 +34,14 @@ const loadLib = () => {
     libPromise = import('./openMeteoLayerLib').then((om) => {
       const adapter = om.addMapboxProtocolSupport();
       const scale = surfaceTempColorScale();
-      // La biblioteca busca primer l'escala pel nom exacte de la variable: la de 500 hPa té la seva.
+      // La biblioteca busca primer l'escala pel nom exacte de la variable: les de 850 i 500 hPa tenen la seva.
       adapter.addProtocol('om', om.omProtocol as unknown as Parameters<OmAdapter['addProtocol']>[1], {
         ...om.appOmProtocolSettings,
         colorScales: {
           ...om.appOmProtocolSettings.colorScales,
           temperature_2m: scale,
           temperature: scale,
+          [TEMP_LEVEL_VARIABLE.mid]: surfaceTempColorScale('mid'),
           [TEMP_LEVEL_VARIABLE.upper]: surfaceTempColorScale('upper')
         }
       });
@@ -54,7 +55,7 @@ const loadLib = () => {
 type Tier = 'global' | 'hd';
 const LAYER_PREFIX = 'sfc-temp-';
 // La zona llegida forma part de l'identificador: una capa només té dades de la zona que es veia quan es va crear. El
-// nivell, també: el mateix fitxer de l'ECMWF porta la de 2 m i la de 500 hPa.
+// nivell, també: el mateix fitxer de l'ECMWF porta la de 2 m, la de 850 hPa i la de 500 hPa.
 const layerSuffixOf = (level: TempLevel, area: number) => `-${level}-a${area}`;
 const layerIdOf = (tier: Tier, level: TempLevel, domain: string, valid: string, area: number) =>
   `${LAYER_PREFIX}${tier}-${domain}-${valid}${layerSuffixOf(level, area)}`;
@@ -102,7 +103,7 @@ interface Params {
   lon: number;
   /** Fotograma del radar que es veu (segons); null abans de tenir-ne: llavors, ara. */
   frameTimestamp: number | null;
-  /** A 2 m («surface») o a 500 hPa («upper»). */
+  /** A 2 m («surface»), a 850 hPa («mid») o a 500 hPa («upper»). */
   level?: TempLevel;
 }
 

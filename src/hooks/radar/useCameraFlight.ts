@@ -1,6 +1,6 @@
 import { useEffect, useRef, MutableRefObject, useCallback } from 'react';
 import type { Map } from 'mapbox-gl';
-import { BaseLayerType, Overlays, HD_BOUNDS, NASA_REAL_FULL_OPACITY_ZOOM, COARSE_CLOUDS_MAX_ZOOM, UPPER_TEMP_MAX_ZOOM, hasUpperTemperature, type HdAgency } from '../../utils/radarPhysics';
+import { BaseLayerType, Overlays, HD_BOUNDS, NASA_REAL_FULL_OPACITY_ZOOM, COARSE_CLOUDS_MAX_ZOOM, pressureTempMaxZoom, type HdAgency } from '../../utils/radarPhysics';
 
 // La càmera només es mou quan la capa no es veuria bé on mira l'usuari
 // (abans, la foto NASA i els focs l'allunyaven fins a mig continent i el
@@ -49,7 +49,7 @@ export function useCameraFlight({
     himawari: overlays.hdHimawari
   });
   const prevAirmassUpperRef = useRef(overlays.airmass && !overlays.airmassSurface);
-  const prevUpperTempRef = useRef(hasUpperTemperature(overlays));
+  const prevPressureTempZoomRef = useRef(pressureTempMaxZoom(overlays));
   const prevNasaRealRef = useRef(overlays.nasaReal);
   const prevTerrain3DRef = useRef(overlays.terrain3D);
   const prevBlackMarbleRef = useRef(activeBaseLayer === 'black_marble');
@@ -154,20 +154,21 @@ export function useCameraFlight({
     });
   }, [airmassUpper, mapRef, safeCameraExecute]);
 
-  // 2c. Temperatura a 500 hPa: un embossament d'aire fred fa centenars de quilòmetres, i de més a prop de z4 es veuria
-  // una taca d'un sol color. Es manté el lloc. Comptat també en passar d'«En superfície» a «En alçada».
-  const upperTemp = hasUpperTemperature(overlays);
+  // 2c. Temperatura en alçada: un embossament d'aire fred (500 hPa) o un front (850 hPa) fa centenars de quilòmetres, i
+  // de més a prop de z4 o z5 es veuria una taca d'un sol color. Es manté el lloc. Comptat en encendre-la, en passar
+  // d'«En superfície» a un nivell en alçada i de 850 a 500 hPa (que demana més lluny).
+  const pressureTempZoom = pressureTempMaxZoom(overlays);
   useEffect(() => {
-    const turnedOn = upperTemp && !prevUpperTempRef.current;
-    prevUpperTempRef.current = upperTemp;
-    if (!turnedOn) return;
+    const changed = pressureTempZoom !== null && pressureTempZoom !== prevPressureTempZoomRef.current;
+    prevPressureTempZoomRef.current = pressureTempZoom;
+    if (!changed) return;
     safeCameraExecute(() => {
       const map = mapRef.current;
-      if (map && map.getZoom() > UPPER_TEMP_MAX_ZOOM) {
-        map.flyTo({ zoom: UPPER_TEMP_MAX_ZOOM, pitch: 0, speed: 1.4, essential: true });
+      if (map && map.getZoom() > pressureTempZoom) {
+        map.flyTo({ zoom: pressureTempZoom, pitch: 0, speed: 1.4, essential: true });
       }
     });
-  }, [upperTemp, mapRef, safeCameraExecute]);
+  }, [pressureTempZoom, mapRef, safeCameraExecute]);
 
   // 3. NASA Real
   useEffect(() => {
