@@ -160,9 +160,9 @@ describe('RadarLayerMenu', () => {
 
   it("el nivell de les isobares només surt amb les isobares enceses", () => {
     render(<Harness />);
-    expect(screen.queryByRole('radiogroup', { name: 'Nivell de les isobares' })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Nivell de pressió' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Isobares' }));
-    fireEvent.click(radio('En alçada · 500 hPa'));
+    fireEvent.click(radio('Isohipses · 500 hPa'));
     expect(state.overlays.isobarsUpper).toBe(true);
     expect(checked('En superfície')).toBe(false);
   });

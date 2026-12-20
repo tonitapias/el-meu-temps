@@ -1,7 +1,7 @@
 // src/hooks/radar/useIsobars.ts
 // Capa d'isobares del radar: pressió a nivell del mar de l'ECMWF (0,25°) a l'hora del model més propera al
-// fotograma que es veu, per sobre del radar i sota els llamps i els noms. «En alçada», les isohipses de 500 hPa del
-// mateix model, de la mateixa manera (utils/isobars.ts, ISOBAR_LEVELS).
+// fotograma que es veu, per sobre del radar i sota els llamps i els noms. A 500 hPa, les isohipses del mateix model
+// (l'alçada del nivell, no són isobares), de la mateixa manera (utils/isobars.ts, ISOBAR_LEVELS).
 //
 // Com funciona (i per què no amb les rajoles vectorials de la biblioteca d'Open-Meteo, que a cada moviment del mapa
 // tornaven a calcular totes les rajoles de la vista i a les màquines lentes es notava):
