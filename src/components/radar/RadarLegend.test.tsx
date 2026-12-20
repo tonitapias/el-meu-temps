@@ -43,28 +43,43 @@ describe('RadarLegend — isobares i isohipses', () => {
   });
 });
 
-// Mapa de vent: la llegenda diu què pinten els colors (el vent o les ratxes) i de quin model són.
+// Mapa de vent: la llegenda diu què pinten els colors (el vent, les ratxes o el jet) i de quin model són.
 describe('RadarLegend — mapa de vent', () => {
   beforeEach(() => { changeLanguage('ca'); });
 
-  const renderWind = (gusts: boolean) => {
-    render(<RadarLegend showPrecip={false} showLightning={false} showWind windModel={gusts ? 'GFS' : 'AROME'} windTime="15:00" windState="ready" windGusts={gusts} />);
+  const renderWind = (mode: 'wind' | 'gusts' | 'jet') => {
+    const model = mode === 'gusts' ? 'GFS' : mode === 'jet' ? 'ECMWF' : 'AROME';
+    render(<RadarLegend showPrecip={false} showLightning={false} showWind windModel={model} windTime="15:00" windState="ready" windMode={mode} />);
     fireEvent.click(screen.getByRole('button', { expanded: false }));
   };
 
   it('vent: «Vent a 10 m» i el model', () => {
-    renderWind(false);
+    renderWind('wind');
     const legend = screen.getByTestId('wind-legend');
     expect(legend).toHaveTextContent('Vent a 10 m');
     expect(legend).toHaveTextContent('AROME · 15:00');
   });
 
   it('ratxes: «Ratxes a 10 m» i el model de les ratxes', () => {
-    renderWind(true);
+    renderWind('gusts');
     const legend = screen.getByTestId('wind-legend');
     expect(legend).toHaveTextContent('Ratxes a 10 m');
     expect(legend).toHaveTextContent('GFS · 15:00');
     expect(legend).not.toHaveTextContent('Vent a 10 m');
+  });
+
+  it('jet: «Corrent en jet a 250 hPa», la seva escala de 50 a 350 km/h i què vol dir', () => {
+    renderWind('jet');
+    const legend = screen.getByTestId('wind-legend');
+    expect(legend).toHaveTextContent('Corrent en jet a 250 hPa');
+    expect(legend).toHaveTextContent('ECMWF · 15:00');
+    expect(legend).toHaveTextContent('50100150200250300350km/h');
+    expect(legend).toHaveTextContent("Per sota de 100 km/h no hi ha jet. On fa una corba cap a l'equador hi ha un tàlveg");
+  });
+
+  it('la llegenda del vent no porta la línia del jet', () => {
+    renderWind('wind');
+    expect(screen.getByTestId('wind-legend')).not.toHaveTextContent('no hi ha jet');
   });
 
   it('mentre llegeix una zona o una hora nova diu «carregant…», no el model i l\'hora d\'abans', () => {

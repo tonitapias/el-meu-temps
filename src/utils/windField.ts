@@ -29,8 +29,27 @@ export interface SpeedGrid extends GridGeometry {
   speed: Float32Array;
 }
 
-/** Què pinten els colors del mapa de vent: el vent mitjà o les ratxes (les partícules sempre van amb el vent). */
-export type WindColorMode = 'wind' | 'gusts';
+/**
+ * Què es veu al mapa de vent: el vent mitjà a 10 m, les ratxes (colors de la ratxa, partícules amb el vent) o el
+ * corrent en jet (el vent a JET_HPA hPa, colors i partícules).
+ */
+export type WindColorMode = 'wind' | 'gusts' | 'jet';
+
+// --- Corrent en jet ---
+// El vent a 250 hPa (uns 10.500 m): el nivell de referència dels mapes de jet, on hi ha el nucli del jet polar a
+// l'hivern i on arriba el subtropical. Només l'ECMWF de 0,25° (el mateix fitxer que les isohipses i la temperatura en
+// alçada, cada 3 hores i fins a 6 dies): el jet fa milers de quilòmetres i 25 km de graella hi sobren.
+export const JET_HPA = 250;
+/**
+ * Zoom fins al qual s'allunya la càmera en triar el jet (i al qual s'obre el mapa de vent si el tenies triat): un jet
+ * fa milers de quilòmetres, i més a prop es veuria una franja d'un sol color.
+ */
+export const JET_MAX_ZOOM = 3;
+/**
+ * Les partícules del jet van més a poc a poc que el vent (velocitat a la pantalla d'un vent de `ms`/3): a 250 km/h,
+ * amb la mateixa escala que el vent de 10 m, travessaven la pantalla en un segon i no es veia el dibuix del corrent.
+ */
+export const JET_PARTICLE_SPEED_SCALE = 1 / 3;
 
 // --- Què es veu al mapa de vent ---
 /**
@@ -257,15 +276,45 @@ export const WIND_STOPS: ReadonlyArray<{ kmh: number; color: string }> = [
 
 export const WIND_LUT_MAX_KMH = 200;
 
+// Jet: els mateixos colors, repartits de 100 km/h en amunt (per sota, fosc: allà no hi ha jet i es veu el mapa). Blau i
+// cian de 100 a 150 km/h, verd i groc fins a 200, taronja i vermell fins a 250, i fúcsia fins al rosa pàl·lid més
+// amunt: els jets més forts de l'hivern passen dels 300 km/h.
+export const JET_STOPS: ReadonlyArray<{ kmh: number; color: string }> = [
+  { kmh: 0, color: '#1e2540' },
+  { kmh: 80, color: '#23306e' },
+  { kmh: 100, color: '#1d4fbf' },
+  { kmh: 125, color: '#0b84c6' },
+  { kmh: 150, color: '#0fb5c9' },
+  { kmh: 165, color: '#16b886' },
+  { kmh: 185, color: '#8cc63e' },
+  { kmh: 200, color: '#f2c12e' },
+  { kmh: 225, color: '#f47c20' },
+  { kmh: 250, color: '#e8384f' },
+  { kmh: 275, color: '#d0307e' },
+  { kmh: 300, color: '#a12fb5' },
+  { kmh: 350, color: '#f3d4f7' }
+];
+
+export const JET_LUT_MAX_KMH = 400;
+/** Escala de la llegenda del jet (km/h): de 50, on encara no n'hi ha, a 350. */
+export const JET_LEGEND = { min: 50, max: 350, ticks: [50, 100, 150, 200, 250, 300, 350] } as const;
+
+/** Paleta dels colors: la del vent a 10 m (vent i ratxes, la mateixa escala) o la del jet. */
+export type WindPalette = 'wind' | 'jet';
+const PALETTES: Record<WindPalette, { stops: ReadonlyArray<{ kmh: number; color: string }>; max: number }> = {
+  wind: { stops: WIND_STOPS, max: WIND_LUT_MAX_KMH },
+  jet: { stops: JET_STOPS, max: JET_LUT_MAX_KMH }
+};
+export const paletteForMode = (mode: WindColorMode): WindPalette => (mode === 'jet' ? 'jet' : 'wind');
+
 const hexRgb = (hex: string): [number, number, number] => [
   parseInt(hex.slice(1, 3), 16),
   parseInt(hex.slice(3, 5), 16),
   parseInt(hex.slice(5, 7), 16)
 ];
 
-/** Color (RGB) d'una velocitat en km/h, fos entre les parades. */
-export const windRgb = (kmh: number): [number, number, number] => {
-  const stops = WIND_STOPS;
+/** Color (RGB) d'una velocitat en km/h, fos entre les parades (les del vent, si no se'n donen d'altres). */
+export const windRgb = (kmh: number, stops: ReadonlyArray<{ kmh: number; color: string }> = WIND_STOPS): [number, number, number] => {
   if (!(kmh > stops[0].kmh)) return hexRgb(stops[0].color);
   for (let i = 1; i < stops.length; i++) {
     if (kmh <= stops[i].kmh) {
@@ -280,23 +329,35 @@ export const windRgb = (kmh: number): [number, number, number] => {
   return hexRgb(stops[stops.length - 1].color);
 };
 
-let lut: Uint8ClampedArray | null = null;
-/** Taula de colors de 0 a WIND_LUT_MAX_KMH km/h, d'un en un (RGBA). */
-export const windLut = (): Uint8ClampedArray => {
-  if (lut) return lut;
-  lut = new Uint8ClampedArray((WIND_LUT_MAX_KMH + 1) * 4);
-  for (let k = 0; k <= WIND_LUT_MAX_KMH; k++) {
-    const [r, g, b] = windRgb(k);
+const luts: Partial<Record<WindPalette, Uint8ClampedArray>> = {};
+/** Taula de colors d'una paleta, de 0 al seu màxim (WIND_LUT_MAX_KMH o JET_LUT_MAX_KMH) km/h, d'un en un (RGBA). */
+export const windLut = (palette: WindPalette = 'wind'): Uint8ClampedArray => {
+  const cached = luts[palette];
+  if (cached) return cached;
+  const { stops, max } = PALETTES[palette];
+  const lut = new Uint8ClampedArray((max + 1) * 4);
+  for (let k = 0; k <= max; k++) {
+    const [r, g, b] = windRgb(k, stops);
     lut.set([r, g, b, 255], k * 4);
   }
+  luts[palette] = lut;
   return lut;
 };
 
 /** Gradient CSS de la llegenda, de 0 a `maxKmh`. */
-export const windLegendGradient = (maxKmh = 120): string => {
-  const parts = WIND_STOPS.filter((s) => s.kmh <= maxKmh).map((s) => `${s.color} ${((s.kmh / maxKmh) * 100).toFixed(1)}%`);
-  return `linear-gradient(to right, ${parts.join(', ')})`;
-};
+export const windLegendGradient = (maxKmh = 120): string => speedLegendGradient(WIND_STOPS, 0, maxKmh);
+
+/** Gradient CSS de la llegenda del jet, de `minKmh` a `maxKmh`. */
+export const jetLegendGradient = (minKmh: number, maxKmh: number): string => speedLegendGradient(JET_STOPS, minKmh, maxKmh);
+
+function speedLegendGradient(stops: ReadonlyArray<{ kmh: number; color: string }>, minKmh: number, maxKmh: number): string {
+  const span = maxKmh - minKmh;
+  const pct = (kmh: number) => `${(((kmh - minKmh) / span) * 100).toFixed(1)}%`;
+  const rgb = (kmh: number) => `rgb(${windRgb(kmh, stops).join(',')})`;
+  // Els extrems, amb el color fos que hi toca (minKmh i maxKmh poden caure entre dues parades).
+  const inner = stops.filter((st) => st.kmh > minKmh && st.kmh < maxKmh).map((st) => `${st.color} ${pct(st.kmh)}`);
+  return `linear-gradient(to right, ${[`${rgb(minKmh)} 0.0%`, ...inner, `${rgb(maxKmh)} 100.0%`].join(', ')})`;
+}
 
 // --- Rajoles del camp de colors (Web Mercator, esquema XYZ) ---
 const tileLon = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
@@ -310,10 +371,10 @@ export const gridBounds = (g: GridGeometry): Bounds => [g.lon0, g.lat0, g.lon0 +
 
 /**
  * Imatge d'una rajola: cada píxel, el color de la velocitat al seu punt (la del vent o la de la ratxa, amb la mateixa
- * escala: es pot comparar l'una amb l'altra). Fora de la graella, transparent. null si la rajola no toca la graella
- * (el mapa no hi dibuixa res).
+ * escala: es pot comparar l'una amb l'altra; la del jet, amb la seva). Fora de la graella, transparent. null si la
+ * rajola no toca la graella (el mapa no hi dibuixa res).
  */
-export function renderWindTile(g: WindGrid | SpeedGrid, z: number, x: number, y: number, size: number): ImageData | null {
+export function renderWindTile(g: WindGrid | SpeedGrid, z: number, x: number, y: number, size: number, palette: WindPalette = 'wind'): ImageData | null {
   const speedOnly = 'speed' in g ? g : null;
   const wind = 'speed' in g ? null : g;
   const [gw, gs, ge, gn] = gridBounds(g);
@@ -322,7 +383,8 @@ export function renderWindTile(g: WindGrid | SpeedGrid, z: number, x: number, y:
   const north = tileLat(y, z);
   const south = tileLat(y + 1, z);
   if (east < gw || west > ge || north < gs || south > gn) return null;
-  const table = windLut();
+  const table = windLut(palette);
+  const maxKmh = PALETTES[palette].max;
   const data = new Uint8ClampedArray(size * size * 4);
   const lons = new Float64Array(size);
   for (let i = 0; i < size; i++) lons[i] = tileLon(x + (i + 0.5) / size, z);
@@ -342,7 +404,7 @@ export function renderWindTile(g: WindGrid | SpeedGrid, z: number, x: number, y:
         ms = Math.hypot(out[0], out[1]);
       }
       const kmh = Math.max(0, ms) * 3.6;
-      const k = Math.min(WIND_LUT_MAX_KMH, Math.round(kmh)) * 4;
+      const k = Math.min(maxKmh, Math.round(kmh)) * 4;
       const p = row + i * 4;
       data[p] = table[k];
       data[p + 1] = table[k + 1];

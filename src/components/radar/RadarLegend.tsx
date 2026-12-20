@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, CloudRain, Gauge, Snowflake, Thermometer, Wind, Zap } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { RAIN_OVER_TEMP_LEGEND_COLORS, TEMP_LEGEND, surfaceTempLegendGradient, type TempLevel } from '../../utils/surfaceTemperature';
-import { windLegendGradient } from '../../utils/windField';
+import { JET_HPA, JET_LEGEND, jetLegendGradient, windLegendGradient, type WindColorMode } from '../../utils/windField';
 
 // Temperatura: la paleta absoluta de temperatures de l'app, contínua (utils/surfaceTemperature.ts); a 850 hPa, els
 // mateixos colors repartits de -20 a 30 °C, i a 500 hPa, de -45 a -5 °C.
@@ -15,6 +15,8 @@ const TEMP_GRADIENT: Record<TempLevel, string> = {
 const WIND_LEGEND_MAX = 120;
 const WIND_GRADIENT = windLegendGradient(WIND_LEGEND_MAX);
 const WIND_LEGEND_TICKS = [0, 20, 40, 60, 80, 100, 120] as const;
+// Corrent en jet: la seva paleta (JET_STOPS), de JET_LEGEND.min a JET_LEGEND.max km/h.
+const JET_GRADIENT = jetLegendGradient(JET_LEGEND.min, JET_LEGEND.max);
 
 // Llegenda del radar en un sol botó plegable (a baix a l'esquerra): la
 // precipitació (pluja o neu) i els llamps a la mateixa escala de "menys" a
@@ -114,7 +116,8 @@ interface RadarLegendProps {
   windState?: 'off' | 'loading' | 'ready' | 'error';
   windLoading?: boolean;
   /** Els colors són les ratxes, no el vent mitjà. */
-  windGusts?: boolean;
+  /** Què es veu al mapa de vent: el vent, les ratxes o el jet. */
+  windMode?: WindColorMode;
 }
 
 // Què vol dir cada isoterma de 850 hPa (utils/isotherms.ts), de la més freda a la més calenta.
@@ -151,7 +154,7 @@ export function RadarLegend({
   showSurfaceTemp = false, surfaceTempModel = null, surfaceTempTime = null, surfaceTempState = 'off', surfaceTempLoading = false,
   surfaceTempLevel = 'surface',
   showIsobars = false, isobarStep = 4, isobarTime = null, isobarState = 'off', isobarUpper = false,
-  showWind = false, windModel = null, windTime = null, windState = 'off', windLoading = false, windGusts = false
+  showWind = false, windModel = null, windTime = null, windState = 'off', windLoading = false, windMode = 'wind'
 }: RadarLegendProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -178,7 +181,7 @@ export function RadarLegend({
         {showPrecip
           ? <Steps colors={rainColors.slice(1, 10)} className="w-8" />
           : showLightning || showSurfaceTemp || showAirmass || showWind
-            ? <span aria-hidden="true" className="w-8 h-1.5 rounded-sm" style={{ background: showLightning ? LIGHTNING_GRADIENT : showWind ? WIND_GRADIENT : showSurfaceTemp ? tempGradient : AIRMASS_GRADIENT }} />
+            ? <span aria-hidden="true" className="w-8 h-1.5 rounded-sm" style={{ background: showLightning ? LIGHTNING_GRADIENT : showWind ? (windMode === 'jet' ? JET_GRADIENT : WIND_GRADIENT) : showSurfaceTemp ? tempGradient : AIRMASS_GRADIENT }} />
             : <IsobarSample />}
         {t('legendTitle', 'Llegenda')}
         <ChevronUp className="w-3 h-3" aria-hidden="true" />
@@ -325,18 +328,25 @@ export function RadarLegend({
         <div data-testid="wind-legend" className={showScale || showAirmass || showSurfaceTemp || showIsobars ? 'mt-2 pt-1.5 border-t border-white/10' : ''}>
           <span className="flex items-center gap-1 whitespace-nowrap text-slate-200">
             <Wind className="w-3 h-3 text-emerald-300 shrink-0" aria-hidden="true" />
-            {windGusts ? t('legendGusts', 'Ratxes a 10 m') : t('legendWind', 'Vent a 10 m')}
+            {windMode === 'jet'
+              ? t('legendJet', { hpa: JET_HPA, defaultValue: 'Corrent en jet a {{hpa}} hPa' })
+              : windMode === 'gusts' ? t('legendGusts', 'Ratxes a 10 m') : t('legendWind', 'Vent a 10 m')}
             {windState === 'error'
               ? <span className="text-slate-400">· {t('legendSurfaceTempError', 'no disponible')}</span>
               : windModel && windTime && !windLoading
                 ? <span className="text-slate-400">· {windModel} · {windTime}</span>
                 : <span className="text-slate-400">· {t('legendSurfaceTempLoading', 'carregant…')}</span>}
           </span>
-          <span aria-hidden="true" className="mt-1.5 block w-[150px] h-1.5 rounded-sm" style={{ background: WIND_GRADIENT }} />
+          <span aria-hidden="true" className="mt-1.5 block w-[150px] h-1.5 rounded-sm" style={{ background: windMode === 'jet' ? JET_GRADIENT : WIND_GRADIENT }} />
           <span aria-hidden="true" className="mt-1 flex justify-between w-[150px] text-slate-400">
-            {WIND_LEGEND_TICKS.map((k) => <span key={k}>{k}</span>)}
+            {(windMode === 'jet' ? JET_LEGEND.ticks : WIND_LEGEND_TICKS).map((k) => <span key={k}>{k}</span>)}
           </span>
           <span className="mt-0.5 block w-[150px] text-right text-slate-500">km/h</span>
+          {windMode === 'jet' && (
+            <p className="mt-1 max-w-[14rem] whitespace-normal leading-snug text-slate-300">
+              {t('legendJetHint', "Per sota de 100 km/h no hi ha jet. On fa una corba cap a l'equador hi ha un tàlveg, i on es trenca s'hi pot despenjar una DANA")}
+            </p>
+          )}
           <p className="mt-1 max-w-[14rem] whitespace-normal leading-snug text-slate-300">{t('probeHint', 'Toca el mapa per veure el valor d\'un punt')}</p>
         </div>
       )}

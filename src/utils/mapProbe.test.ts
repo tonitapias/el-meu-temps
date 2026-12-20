@@ -47,6 +47,17 @@ describe('sampleShownWind', () => {
     expect(sampleShownWind(null, 41.5, 2.5)).toBeNull();
   });
 
+  it('el jet: la velocitat i la direcció del vent a 250 hPa, amb el nivell', () => {
+    const jet = windGrid(60, 0);
+    const v = sampleShownWind({ wind: { grid: jet, label: 'ECMWF', validSec: 3600 }, colors: { grid: jet, label: 'ECMWF', validSec: 3600 }, hpa: 250 }, 41.5, 2.5);
+    expect(v).toMatchObject({ kind: 'wind', gust: false, label: 'ECMWF', hpa: 250 });
+    if (v?.kind !== 'wind') throw new Error('vent');
+    expect(v.kmh).toBeCloseTo(216);
+    expect(v.fromDeg).toBeCloseTo(270);
+    // El vent a 10 m no porta nivell.
+    expect(sampleShownWind(shown(windGrid(3, -4)), 41.5, 2.5)).not.toHaveProperty('hpa');
+  });
+
   it('una ratxa on no hi ha vent mitjà: la ratxa, sense direcció', () => {
     const v = sampleShownWind(shown(windGrid(NaN, NaN), speedGrid(10)), 41.5, 2.5);
     expect(v).toMatchObject({ kind: 'wind', gust: true, fromDeg: null });
@@ -114,5 +125,6 @@ describe('textos de l\'etiqueta', () => {
     expect(probeSubText(wind, '20:00', 'ca', 'Ratxa')).toBe(`${getCardinalLabel(315, 'ca')} · AROME · 20:00`);
     expect(probeSubText({ ...wind, gust: true }, '20:00', 'en', 'Gust')).toBe(`Gust · ${getCardinalLabel(315, 'en')} · AROME · 20:00`);
     expect(probeSubText({ ...wind, fromDeg: null }, '20:00', 'ca', 'Ratxa')).toBe('AROME · 20:00');
+    expect(probeSubText({ ...wind, fromDeg: 270, label: 'ECMWF', hpa: 250 }, '18:00', 'ca', 'Ratxa')).toBe(`250 hPa · ${getCardinalLabel(270, 'ca')} · ECMWF · 18:00`);
   });
 });

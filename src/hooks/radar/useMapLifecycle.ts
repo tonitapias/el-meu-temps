@@ -55,6 +55,8 @@ interface UseMapLifecycleProps {
   activeBaseLayer: BaseLayerType;
   BASE_LAYERS: Record<BaseLayerType, BaseLayerConfig>;
   overlaysRef: MutableRefObject<Overlays>;
+  /** Zoom màxim en obrir el mapa, a més del de les capes (radarOpeningZoom): el del jet, al mapa de vent. */
+  openingZoomCapRef?: MutableRefObject<number | null>;
   setShowLayerMenu: Dispatch<SetStateAction<boolean>>;
   syncAtmosphere: () => void;
   syncLighting: (timestampMs: number | null) => void;
@@ -72,6 +74,7 @@ export function useMapLifecycle({
   activeBaseLayer,
   BASE_LAYERS,
   overlaysRef,
+  openingZoomCapRef,
   setShowLayerMenu,
   syncAtmosphere,
   syncLighting,
@@ -134,8 +137,8 @@ export function useMapLifecycle({
       style: { version: 8, glyphs: MAPBOX_GLYPHS_URL, sources: {}, layers: [] },
       center: [lon, lat],
       // z7, z5 si s'obre amb un satèl·lit HD o les masses d'aire d'alçada, o z4 amb la temperatura a 500 hPa
-      // (radarPhysics.ts).
-      zoom: radarOpeningZoom(overlaysRef.current),
+      // (radarPhysics.ts); z3 si s'obre el mapa de vent amb el corrent en jet.
+      zoom: Math.min(radarOpeningZoom(overlaysRef.current), openingZoomCapRef?.current ?? Infinity),
       attributionControl: false,
       // Botons de zoom i d'ubicació, nom del mapa i logo en l'idioma de l'app: sense, en anglès (vegeu mapboxLocale.ts).
       locale: mapboxUiStrings(lang),

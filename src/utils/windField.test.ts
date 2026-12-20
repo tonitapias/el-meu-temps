@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
+  JET_LEGEND, JET_STOPS, jetLegendGradient, paletteForMode, windLut,
   cellPxAt, componentsFromSpeedDir, fieldCellFor, nearestValidWithin, particleCountFor, pickWindTier, renderWindTile, resolveTierForTime,
   sampleSpeed, sampleWind, windRgb, windTierZoom, windTimelineSteps, windViewOverlays, wrapLon, type SpeedGrid, type WindGrid, type WindTier
 } from './windField';
@@ -243,5 +244,55 @@ describe('resolveTierForTime amb una variable: els models que no la tenen es sal
     expect((await resolveTierForTime(tiers, 0, view, at, load, 'wind_u_component_10m'))?.tier.label).toBe('HD');
     const noLists = async (d: string) => ({ valid_times: metas[d].valid_times });
     expect((await resolveTierForTime(tiers, 0, view, at, noLists, 'wind_gusts_10m'))?.tier.label).toBe('HD');
+  });
+});
+
+describe('corrent en jet: la seva paleta, de 100 km/h en amunt', () => {
+  const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+
+  it('fosc per sota de 100 km/h; blau a 100, groc a 200, vermell a 250 i rosa pàl·lid de 350 en amunt', () => {
+    expect(windRgb(0, JET_STOPS)).toEqual(hex('#1e2540'));
+    expect(windRgb(100, JET_STOPS)).toEqual(hex('#1d4fbf'));
+    expect(windRgb(200, JET_STOPS)).toEqual(hex('#f2c12e'));
+    expect(windRgb(250, JET_STOPS)).toEqual(hex('#e8384f'));
+    expect(windRgb(420, JET_STOPS)).toEqual(hex('#f3d4f7'));
+    // Sense paleta, la del vent: 87 km/h ja és vermell.
+    expect(windRgb(87)).toEqual(hex('#e8384f'));
+  });
+
+  it('la taula del jet arriba a 400 km/h i no barreja la del vent', () => {
+    const jet = windLut('jet');
+    const wind = windLut('wind');
+    expect(jet.length).toBe(401 * 4);
+    expect(wind.length).toBe(201 * 4);
+    expect(Array.from(jet.slice(100 * 4, 100 * 4 + 3))).toEqual(hex('#1d4fbf'));
+    expect(Array.from(wind.slice(100 * 4, 100 * 4 + 3))).not.toEqual(hex('#1d4fbf'));
+  });
+
+  it('una rajola del jet té els colors del jet: 70 m/s (252 km/h) és vermell, no el rosa pàl·lid del vent', () => {
+    vi.stubGlobal('ImageData', class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} });
+    const flat = (n: number) => new Float32Array(4 * 4).fill(n);
+    const jet: WindGrid = { u: flat(70), v: flat(0), nx: 4, ny: 4, lon0: -10, lat0: 35, dx: 10, dy: 10 };
+    const asJet = renderWindTile(jet, 2, 2, 1, 8, 'jet');
+    const asWind = renderWindTile(jet, 2, 2, 1, 8);
+    expect(Array.from(asJet!.data.slice(0, 3))).toEqual(windRgb(252, JET_STOPS));
+    expect(Array.from(asWind!.data.slice(0, 3))).toEqual(windRgb(200));
+    vi.unstubAllGlobals();
+  });
+
+  it('la llegenda va de 50 a 350 km/h, amb les parades al seu lloc', () => {
+    const g = jetLegendGradient(JET_LEGEND.min, JET_LEGEND.max);
+    expect(g.startsWith(`linear-gradient(to right, rgb(${windRgb(50, JET_STOPS).join(',')}) 0.0%`)).toBe(true);
+    expect(g).toContain('#1d4fbf 16.7%');
+    expect(g).toContain('#e8384f 66.7%');
+    expect(g.endsWith(`rgb(${windRgb(350, JET_STOPS).join(',')}) 100.0%)`)).toBe(true);
+    expect(JET_LEGEND.ticks[0]).toBe(JET_LEGEND.min);
+    expect(JET_LEGEND.ticks[JET_LEGEND.ticks.length - 1]).toBe(JET_LEGEND.max);
+  });
+
+  it('el jet té la seva paleta; el vent i les ratxes, la mateixa', () => {
+    expect(paletteForMode('jet')).toBe('jet');
+    expect(paletteForMode('wind')).toBe('wind');
+    expect(paletteForMode('gusts')).toBe('wind');
   });
 });

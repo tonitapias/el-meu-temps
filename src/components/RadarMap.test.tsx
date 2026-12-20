@@ -545,12 +545,46 @@ describe('RadarMap', () => {
       rerender(<RadarMap {...props} view="wind" />);
       expect(screen.queryByTestId('map-loading')).toBeNull();
 
-      // Amb les ratxes, ho diu de les ratxes.
+      // Amb les ratxes, ho diu de les ratxes; amb el jet, del jet.
       windProbe.state = 'loading';
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: CA.windModeGusts })); await sleep(700); });
       expect(screen.getByTestId('map-loading').textContent).toContain(CA.mapLoadingGusts);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: CA.windModeJet })); await sleep(700); });
+      expect(screen.getByTestId('map-loading').textContent).toContain(CA.mapLoadingJet);
     } finally {
       windProbe.state = 'off';
+      localStorage.removeItem('meteoai_wind_colors');
+    }
+  });
+
+  it("el jet s'allunya fins a z3 en triar-lo, es desa, i el mapa de vent s'hi obre directament", async () => {
+    const props = { lat: 41.4, lon: 2.17, windOpenedAtSec: 0, showLayerMenu: false, setShowLayerMenu: () => {} };
+    try {
+      const { unmount } = render(<RadarMap {...props} view="wind" />);
+      const map = maps()[maps().length - 1];
+      expect(map.zoom).toBe(7);
+      await act(async () => { map.emit('load'); await sleep(30); });
+      map.flights.length = 0;
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: CA.windModeJet })); await sleep(20); });
+      expect(map.flights).toEqual([{ zoom: 3, pitch: 0, speed: 1.4, essential: true }]);
+      expect(localStorage.getItem('meteoai_wind_colors')).toBe('jet');
+
+      // Ja lluny, tornar al vent i al jet no mou la càmera.
+      map.zoom = 3;
+      map.flights.length = 0;
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: CA.windModeWind })); await sleep(20); });
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: CA.windModeJet })); await sleep(20); });
+      expect(map.flights).toEqual([]);
+      unmount();
+
+      // Amb el jet desat, el mapa de vent s'obre a z3 i no cal cap vol; el radar, al seu zoom de sempre.
+      render(<RadarMap {...props} view="wind" />);
+      const reopened = maps()[maps().length - 1];
+      expect(reopened.zoom).toBe(3);
+      await act(async () => { reopened.emit('load'); await sleep(30); });
+      // (Només el vol que centra el lloc, sense zoom, com en obrir qualsevol mapa.)
+      expect(reopened.flights.filter((f) => 'zoom' in f)).toEqual([]);
+    } finally {
       localStorage.removeItem('meteoai_wind_colors');
     }
   });

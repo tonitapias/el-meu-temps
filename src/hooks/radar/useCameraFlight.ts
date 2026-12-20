@@ -1,6 +1,7 @@
 import { useEffect, useRef, MutableRefObject, useCallback } from 'react';
 import type { Map } from 'mapbox-gl';
 import { BaseLayerType, Overlays, HD_BOUNDS, NASA_REAL_FULL_OPACITY_ZOOM, COARSE_CLOUDS_MAX_ZOOM, pressureTempMaxZoom, type HdAgency } from '../../utils/radarPhysics';
+import { JET_MAX_ZOOM } from '../../utils/windField';
 
 // La càmera només es mou quan la capa no es veuria bé on mira l'usuari
 // (abans, la foto NASA i els focs l'allunyaven fins a mig continent i el
@@ -19,6 +20,8 @@ interface UseCameraFlightProps {
   activeBaseLayer: BaseLayerType;
   overlays: Overlays;
   styleReadyRef: MutableRefObject<boolean>;
+  /** El mapa de vent amb el corrent en jet. */
+  jet?: boolean;
 }
 
 export function useCameraFlight({
@@ -27,7 +30,8 @@ export function useCameraFlight({
   lon,
   activeBaseLayer,
   overlays,
-  styleReadyRef
+  styleReadyRef,
+  jet = false
 }: UseCameraFlightProps) {
   const isMountedRef = useRef<boolean>(true);
 
@@ -50,6 +54,8 @@ export function useCameraFlight({
   });
   const prevAirmassUpperRef = useRef(overlays.airmass && !overlays.airmassSurface);
   const prevPressureTempZoomRef = useRef(pressureTempMaxZoom(overlays));
+  // Amb el jet ja triat en obrir el mapa, el mapa ja s'obre lluny (useMapLifecycle, openingZoomCapRef).
+  const prevJetRef = useRef(jet);
   const prevNasaRealRef = useRef(overlays.nasaReal);
   const prevTerrain3DRef = useRef(overlays.terrain3D);
   const prevBlackMarbleRef = useRef(activeBaseLayer === 'black_marble');
@@ -169,6 +175,20 @@ export function useCameraFlight({
       }
     });
   }, [pressureTempZoom, mapRef, safeCameraExecute]);
+
+  // 2d. Corrent en jet (mapa de vent): fa milers de quilòmetres, i de més a prop de JET_MAX_ZOOM es veuria una franja
+  // d'un sol color. En triar-lo, o en passar al mapa de vent amb el jet triat. Es manté el lloc.
+  useEffect(() => {
+    const turnedOn = jet && !prevJetRef.current;
+    prevJetRef.current = jet;
+    if (!turnedOn) return;
+    safeCameraExecute(() => {
+      const map = mapRef.current;
+      if (map && map.getZoom() > JET_MAX_ZOOM) {
+        map.flyTo({ zoom: JET_MAX_ZOOM, pitch: 0, speed: 1.4, essential: true });
+      }
+    });
+  }, [jet, mapRef, safeCameraExecute]);
 
   // 3. NASA Real
   useEffect(() => {
