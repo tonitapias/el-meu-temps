@@ -104,7 +104,7 @@ export const en = {
   legendSurfaceTempError: "unavailable",
   legendSurfaceTempHint: "Model forecast for this hour, not a measurement",
   legendUpperTemp: "Temperature at 500 hPa",
-  legendUpperTempHint: "A closed blue or purple core is a cold pool",
+  legendUpperTempHint: "A closed blue or purple core is a cold pool; the number is its centre temperature",
   legendIsobars: "Isobars",
   legendWind: "10 m wind",
   legendIsobarsStep: "every {{step}} hPa · thick line every 20",

@@ -393,12 +393,26 @@ const binomial3 = (v: Float32Array, nx: number, x: number, y: number): number =>
   ) / 16;
 };
 
+export interface CentreOptions {
+  /** Només els mínims (L) o només els màxims (H); per defecte, tots dos. */
+  only?: 'L' | 'H';
+  /** Fondària mínima, a les unitats del camp (per defecte MIN_CENTRE_DEPTH hPa). */
+  minDepth?: number;
+}
+
 /**
  * Centres d'altes i baixes d'una graella: mínims (o màxims) del camp suavitzat aïllats almenys CENTRE_MIN_KM i amb
  * almenys MIN_CENTRE_DEPTH hPa de fondària. Només els de dins de `inner` (la zona que es mira, no el marge de
- * lectura), si n'hi ha.
+ * lectura), si n'hi ha. Serveix també per a altres camps, com els nuclis freds de la temperatura a 500 hPa
+ * (utils/coldCores.ts): `options` hi tria només els mínims i la fondària, en graus.
  */
-export function findCentres(raw: Float32Array, smooth: Float32Array, grid: Omit<IsobarGrid, 'values'>, inner?: Bounds): PressureCentre[] {
+export function findCentres(
+  raw: Float32Array,
+  smooth: Float32Array,
+  grid: Omit<IsobarGrid, 'values'>,
+  inner?: Bounds,
+  { only, minDepth = MIN_CENTRE_DEPTH }: CentreOptions = {}
+): PressureCentre[] {
   const { nx, ny, lon0, lat0, dx, dy } = grid;
   const out: PressureCentre[] = [];
   const kmRow = KM_PER_DEG * dy;
@@ -426,6 +440,8 @@ export function findCentres(raw: Float32Array, smooth: Float32Array, grid: Omit<
           if (v >= c) isMax = false;
         }
       }
+      if (only === 'L') isMax = false;
+      else if (only === 'H') isMin = false;
       if (!isMin && !isMax) continue;
       // Amb el signe, una alta es tracta com una baixa: «més extrem» és sempre «més petit». Empat: guanya el primer punt.
       const sign = isMin ? 1 : -1;
@@ -507,7 +523,7 @@ export function findCentres(raw: Float32Array, smooth: Float32Array, grid: Omit<
         reach = r;
         depth = Math.max(depth, isMin ? ringMin - c : c - ringMax);
       }
-      if (reach < CENTRE_MIN_KM || depth < MIN_CENTRE_DEPTH) continue;
+      if (reach < CENTRE_MIN_KM || depth < minDepth) continue;
 
       // 3. Soroll del terreny, a la corona de 100 a 250 km.
       let ss = 0;

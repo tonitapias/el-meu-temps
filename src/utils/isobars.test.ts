@@ -291,6 +291,18 @@ describe('findCentres', () => {
     const [c] = findCentres(near.values, near.smooth, near);
     expect(c.isolationKm).toBeLessThan(400);
   });
+
+  it('per a altres camps: només els mínims, i amb una fondària pròpia', () => {
+    const both = europe((lon, lat) => 1012 - 20 * blob(lon, lat, -10, 55, 350) + 15 * blob(lon, lat, 10, 45, 450));
+    expect(findCentres(both.values, both.smooth, both, undefined, { only: 'L' }).map((c) => c.kind)).toEqual(['L']);
+    expect(findCentres(both.values, both.smooth, both, undefined, { only: 'H' }).map((c) => c.kind)).toEqual(['H']);
+    // Una baixa fonda i una d'1,5 unitats, lluny l'una de l'altra: amb 2 unitats de fondària, la petita queda fora.
+    const g = europe((lon, lat) => 1012 - 20 * blob(lon, lat, -12, 52, 350) - 1.5 * blob(lon, lat, 15, 45, 250));
+    expect(findCentres(g.values, g.smooth, g, undefined, { only: 'L' })).toHaveLength(2);
+    const deep = findCentres(g.values, g.smooth, g, undefined, { only: 'L', minDepth: 2 });
+    expect(deep).toHaveLength(1);
+    expect(Math.abs(deep[0].lon + 12)).toBeLessThanOrEqual(0.25);
+  });
 });
 
 function withSmooth(g: ReturnType<typeof europe>) {

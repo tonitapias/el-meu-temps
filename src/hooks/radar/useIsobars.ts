@@ -5,8 +5,8 @@
 //
 // Com funciona (i per què no amb les rajoles vectorials de la biblioteca d'Open-Meteo, que a cada moviment del mapa
 // tornaven a calcular totes les rajoles de la vista i a les màquines lentes es notava):
-// 1. Es llegeix del fitxer .om només la zona que es veu, amb marge (el lector de la biblioteca, ja baixada per a la
-//    temperatura en superfície; els blocs llegits queden en memòria i moure's per la mateixa zona no baixa res).
+// 1. Es llegeix del fitxer .om només la zona que es veu, amb marge (el lector de la biblioteca, ecmwfGridReader.ts, ja
+//    baixada per a la temperatura; els blocs llegits queden en memòria i moure's per la mateixa zona no baixa res).
 // 2. Un worker suavitza el camp, traça les línies i en fa un GeoJSON (workers/isobars.worker.ts).
 // 3. El mapa el rep com a enllaç blob: (setData) i el trosseja en el seu worker. Moure el mapa o fer zoom no
 //    recalcula res: quines línies es veuen a cada zoom ho diu l'estil. Només es torna a traçar en sortir de la zona,
@@ -38,29 +38,8 @@ import {
 } from '../../utils/isobars';
 import type { IsobarJob, IsobarResult } from '../../workers/isobars.worker';
 import { loadSpatialLatest } from './spatialLatest';
+import { loadEcmwfGridReader, readEcmwfZone, type EcmwfGridReader } from './ecmwfGridReader';
 import { PLACE_LABEL_FONT } from '../../utils/mapLabels';
-
-type OmLib = typeof import('./openMeteoLayerLib');
-type OmReader = ReturnType<OmLib['getProtocolInstance']>['omFileReader'];
-interface RegularGrid { type: 'regular'; nx: number; ny: number; latMin: number; lonMin: number; dx: number; dy: number }
-
-// --- Lector del fitxer .om: una sola vegada per pàgina ---
-let readerPromise: Promise<{ om: OmLib; reader: OmReader; grid: RegularGrid }> | null = null;
-const loadReader = () => {
-  if (!readerPromise) {
-    readerPromise = import('./openMeteoLayerLib').then((om) => {
-      const grid = om.domainOptions.find((d) => d.value === ISOBAR_DOMAIN)?.grid as Partial<RegularGrid> | undefined;
-      if (!grid || grid.type !== 'regular' || !grid.nx || !grid.ny || grid.latMin === undefined || grid.lonMin === undefined || !grid.dx || !grid.dy) {
-        throw new Error(`${ISOBAR_DOMAIN}: graella desconeguda`);
-      }
-      // La mateixa instància (i memòria de blocs) que fan servir la temperatura en superfície i el vent.
-      const { omFileReader } = om.getProtocolInstance(om.appOmProtocolSettings);
-      return { om, reader: omFileReader, grid: grid as RegularGrid };
-    });
-    readerPromise.catch(() => { readerPromise = null; });
-  }
-  return readerPromise;
-};
 
 // --- Worker: un per pàgina, creat el primer cop que cal ---
 let worker: Worker | null = null;
@@ -107,7 +86,9 @@ const SOURCE_ID = 'isobars-src';
 const HALO_ID = 'isobars-halo';
 const LINE_ID = 'isobars-line';
 const LABEL_ID = 'isobars-label';
-const CENTRE_ID = 'isobars-centres';
+// Els nuclis freds de la temperatura a 500 hPa (useColdCores) es posen just a sota: si xoquen, guanya la lletra.
+export const ISOBAR_CENTRE_LAYER_ID = 'isobars-centres';
+const CENTRE_ID = ISOBAR_CENTRE_LAYER_ID;
 const IS_LINE: FilterSpecification = ['==', ['geometry-type'], 'LineString'];
 const IS_POINT: FilterSpecification = ['==', ['geometry-type'], 'Point'];
 
@@ -156,7 +137,7 @@ export function useIsobars({ mapRef, styleReadyRef, webglKey, enabled, level, fr
   const [zoomStep, setZoomStep] = useState<IsobarStep>(4);
   // Què hi ha posat al mapa ara (clau nivell + hora + zona).
   const [shown, setShown] = useState<{ key: string; validSec: number; level: IsobarLevel } | null>(null);
-  const libRef = useRef<{ om: OmLib; reader: OmReader; grid: RegularGrid } | null>(null);
+  const libRef = useRef<EcmwfGridReader | null>(null);
   const coverRef = useRef<Cover | null>(null);
   const themeRef = useRef(theme);
   useEffect(() => { themeRef.current = theme; }, [theme]);
@@ -171,7 +152,7 @@ export function useIsobars({ mapRef, styleReadyRef, webglKey, enabled, level, fr
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    Promise.all([loadReader(), loadSpatialLatest(ISOBAR_DOMAIN)])
+    Promise.all([loadEcmwfGridReader(), loadSpatialLatest(ISOBAR_DOMAIN)])
       .then(([lib, meta]) => {
         if (cancelled) return;
         libRef.current = lib;
@@ -257,34 +238,18 @@ export function useIsobars({ mapRef, styleReadyRef, webglKey, enabled, level, fr
 
     const controller = new AbortController();
     let cancelled = false;
-    const { grid, reader, om } = lib;
     const { variable, scale } = ISOBAR_LEVELS[level];
     const url = spatialFileUrl(ISOBAR_DOMAIN, latest.meta.reference_time, valid);
-    const ranges = om.getRanges(grid as unknown as Parameters<OmLib['getRanges']>[0], cover.read);
-    const [rows, cols] = ranges;
-    reader
-      .readVariable(url, variable, ranges, controller.signal)
-      .then(({ values }) => {
-        if (!values) throw new Error('sense valors');
-        const nx = cols.end - cols.start;
-        const ny = rows.end - rows.start;
-        if (values.length !== nx * ny) throw new Error(`mida inesperada: ${values.length} ≠ ${nx}×${ny}`);
-        return runJob({
-          grid: {
-            values,
-            nx,
-            ny,
-            lon0: grid.lonMin + cols.start * grid.dx,
-            lat0: grid.latMin + rows.start * grid.dy,
-            dx: grid.dx,
-            dy: grid.dy
-          },
+    readEcmwfZone(lib, url, variable, cover.read, controller.signal)
+      .then((zone) =>
+        runJob({
+          grid: zone,
           step: cover.step,
           iterations: cover.iterations,
           inner: cover.bounds,
           scale
-        });
-      })
+        })
+      )
       .then((result) => {
         if (!result.ok) throw new Error(result.error);
         const blobUrl = URL.createObjectURL(result.blob);

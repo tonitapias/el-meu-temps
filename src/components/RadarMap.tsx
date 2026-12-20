@@ -20,7 +20,8 @@ import {
   type AirmassSource,
 } from '../utils/radarPhysics';
 import { loadRadarLayers, saveRadarLayers } from '../utils/radarLayerPrefs';
-import { getSafeLocale } from '../utils/formatters';
+import { getSafeLocale, type WeatherUnit } from '../utils/formatters';
+import { readStorage } from '../utils/safeStorage';
 
 // 2. DOMINI D'ESTAT EXTRET
 import { useRadarSources } from '../hooks/useRadarData';
@@ -42,6 +43,7 @@ import { useMapLifecycle } from '../hooks/radar/useMapLifecycle';
 import { useAirmassTimeline, useAmericasLightningTimeline, useGibsTimeline, useHdTimeline, useLightningTimeline } from '../hooks/radar/useHdTimeline';
 import { useSurfaceTemperature } from '../hooks/radar/useSurfaceTemperature';
 import { useIsobars } from '../hooks/radar/useIsobars';
+import { useColdCores } from '../hooks/radar/useColdCores';
 import { useWindField, useWindTimeline } from '../hooks/radar/useWindField';
 import { isobarThemeFor } from '../utils/isobars';
 import type { TempLevel } from '../utils/surfaceTemperature';
@@ -313,6 +315,17 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     frameTimestamp: isWind ? windAtSec : currentFrameTimestamp,
     theme: isobarThemeFor(mapBase, mapOverlays),
     letters: isobarLetters
+  });
+  // Amb la temperatura a 500 hPa, la del centre de cada embossament d'aire fred, amb la unitat de l'app (com el valor
+  // d'un punt, MapProbe: el radar no la pot canviar).
+  const [tempUnit] = useState<WeatherUnit>(() => (readStorage('meteoai_unit') === 'F' ? 'F' : 'C'));
+  useColdCores({
+    mapRef,
+    styleReadyRef,
+    webglKey,
+    enabled: showSurfaceTemp && tempLevel === 'upper',
+    frameTimestamp: currentFrameTimestamp,
+    unit: tempUnit
   });
   // Mapa de vent: vent a 10 m del model, colors i partícules, a l'hora de la barra de previsió.
   const wind = useWindField({

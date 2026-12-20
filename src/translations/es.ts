@@ -103,7 +103,7 @@ export const es = {
   legendSurfaceTempError: "no disponible",
   legendSurfaceTempHint: "Previsión del modelo para esta hora, no una medida",
   legendUpperTemp: "Temperatura a 500 hPa",
-  legendUpperTempHint: "Un núcleo cerrado azul o lila es una bolsa de aire frío",
+  legendUpperTempHint: "Un núcleo cerrado azul o lila es una bolsa de aire frío; el número, la temperatura del centro",
   legendIsobars: "Isobaras",
   legendWind: "Viento a 10 m",
   legendIsobarsStep: "cada {{step}} hPa · la gruesa, cada 20",

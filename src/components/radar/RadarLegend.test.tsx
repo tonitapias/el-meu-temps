@@ -104,7 +104,7 @@ describe('RadarLegend — temperatura', () => {
     const legend = screen.getByTestId('surface-temp-legend');
     expect(legend).toHaveTextContent('Temperatura a 500 hPa· ECMWF · 21:00');
     expect(legend).toHaveTextContent('-45-35-25-15-5');
-    expect(legend).toHaveTextContent("Un nucli tancat de blau o lila és un embossament d'aire fred");
+    expect(legend).toHaveTextContent("Un nucli tancat de blau o lila és un embossament d'aire fred; el número, la temperatura del centre");
     expect(legend).not.toHaveTextContent('2 m');
     expect(legend).not.toHaveTextContent('no una mesura');
   });
