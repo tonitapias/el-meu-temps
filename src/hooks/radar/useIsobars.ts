@@ -83,7 +83,10 @@ const remember = (key: string, url: string) => {
 };
 
 const SOURCE_ID = 'isobars-src';
-const HALO_ID = 'isobars-halo';
+// Les isotermes de 850 hPa (useIsotherms) es posen a sota de tot de les isobares: si totes dues hi són, les isobares
+// queden per sobre.
+export const ISOBAR_HALO_LAYER_ID = 'isobars-halo';
+const HALO_ID = ISOBAR_HALO_LAYER_ID;
 const LINE_ID = 'isobars-line';
 const LABEL_ID = 'isobars-label';
 // Els nuclis freds de la temperatura a 500 hPa (useColdCores) es posen just a sota: si xoquen, guanya la lletra.

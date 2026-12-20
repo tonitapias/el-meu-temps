@@ -123,23 +123,39 @@ describe('RadarLayerMenu', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Satèl·lit HD' })).toBeNull();
   });
 
-  it("el nivell de la temperatura només surt amb la Temperatura triada, i «En alçada» és la de 500 hPa", () => {
+  it("el nivell de la temperatura només surt amb la Temperatura triada: en superfície, a 850 hPa o a 500 hPa", () => {
     render(<Harness />);
     expect(screen.queryByRole('radiogroup', { name: 'Nivell de la temperatura' })).toBeNull();
     fireEvent.click(radio('Temperatura'));
-    const level = screen.getByRole('radiogroup', { name: 'Nivell de la temperatura' });
-    expect(within(level).getByRole('radio', { name: 'En superfície' }).getAttribute('aria-checked')).toBe('true');
+    const level = () => screen.getByRole('radiogroup', { name: 'Nivell de la temperatura' });
+    const levelChecked = (name: string) => within(level()).getByRole('radio', { name }).getAttribute('aria-checked') === 'true';
+    expect(within(level()).getAllByRole('radio').map((r) => r.textContent)).toEqual(['En superfície a 2 m', '850 hPa uns 1.500 m', '500 hPa uns 5.500 m']);
+    expect(levelChecked('En superfície a 2 m')).toBe(true);
 
-    fireEvent.click(within(level).getByRole('radio', { name: 'En alçada · 500 hPa' }));
+    fireEvent.click(within(level()).getByRole('radio', { name: '500 hPa uns 5.500 m' }));
     expect(state.overlays.temperatureUpper).toBe(true);
+    expect(state.overlays.temperatureMid).toBe(false);
     expect(state.overlays.airmassSurface).toBe(true);
     expect(screen.getByText(/Temperatura a 500 hPa \(uns 5\.500 m\)/)).toBeTruthy();
+
+    // De 500 a 850 hPa: només un dels dos.
+    fireEvent.click(within(level()).getByRole('radio', { name: '850 hPa uns 1.500 m' }));
+    expect(state.overlays.temperatureUpper).toBe(false);
+    expect(state.overlays.temperatureMid).toBe(true);
+    expect(levelChecked('850 hPa uns 1.500 m')).toBe(true);
+    expect(screen.getByText(/Temperatura a 850 hPa \(uns 1\.500 m\).*0 i -5 °C \(neu\)/)).toBeTruthy();
 
     // Amb una altra imatge de fons, el selector se'n va (el nivell es queda desat per quan hi tornis).
     fireEvent.click(radio("Masses d'aire"));
     expect(screen.queryByRole('radiogroup', { name: 'Nivell de la temperatura' })).toBeNull();
     fireEvent.click(radio('Temperatura'));
-    expect(within(screen.getByRole('radiogroup', { name: 'Nivell de la temperatura' })).getByRole('radio', { name: 'En alçada · 500 hPa' }).getAttribute('aria-checked')).toBe('true');
+    expect(levelChecked('850 hPa uns 1.500 m')).toBe(true);
+
+    // Amb les fletxes, com els altres selectors; i de tornada a la superfície, cap dels dos.
+    fireEvent.keyDown(within(level()).getByRole('radio', { name: '850 hPa uns 1.500 m' }), { key: 'ArrowLeft' });
+    expect(levelChecked('En superfície a 2 m')).toBe(true);
+    expect(state.overlays.temperatureUpper).toBe(false);
+    expect(state.overlays.temperatureMid).toBe(false);
   });
 
   it("el nivell de les isobares només surt amb les isobares enceses", () => {

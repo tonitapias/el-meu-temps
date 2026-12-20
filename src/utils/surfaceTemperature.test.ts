@@ -9,6 +9,8 @@ import {
   TEMP_LEGEND,
   TEMP_LEVEL_VARIABLE,
   UPPER_TEMP_STOPS,
+  MID_TEMP_STOPS,
+  TEMP_LEVEL_HPA,
   nearestValidTime,
   rainOverTempPaint,
   rainOverTempRgba,
@@ -43,16 +45,18 @@ describe('surfaceTempModelsFor', () => {
     expect(surfaceTempModelsFor(39.74, -104.99).hd?.domain).toBe('ncep_hrrr_conus'); // Denver
   });
 
-  it("a 500 hPa, només l'ECMWF de 0,25° (el de 9 km i els HD no tenen nivells de pressió), també on hi ha HD", () => {
+  it("a 500 i a 850 hPa, només l'ECMWF de 0,25° (el de 9 km i els HD no tenen nivells de pressió), també on hi ha HD", () => {
     const upper = { global: COARSE_GLOBAL_SURFACE_TEMP_MODEL, coarse: COARSE_GLOBAL_SURFACE_TEMP_MODEL, hd: null };
     expect(surfaceTempModelsFor(41.39, 2.17, 'upper')).toEqual(upper);
     expect(surfaceTempModelsFor(39.74, -104.99, 'upper')).toEqual(upper);
+    expect(surfaceTempModelsFor(41.39, 2.17, 'mid')).toEqual(upper);
     // I el de 0,25° també a la vista de prop, on a 2 m hi hauria el de 9 km.
     expect(surfaceTempTiersFor(upper, [1.5, 41.0, 3.0, 42.0])).toEqual({ global: COARSE_GLOBAL_SURFACE_TEMP_MODEL, hd: null });
   });
 
   it('la variable de cada nivell, amb el nom que té al dipòsit', () => {
-    expect(TEMP_LEVEL_VARIABLE).toEqual({ surface: 'temperature_2m', upper: 'temperature_500hPa' });
+    expect(TEMP_LEVEL_VARIABLE).toEqual({ surface: 'temperature_2m', mid: 'temperature_850hPa', upper: 'temperature_500hPa' });
+    expect(TEMP_LEVEL_HPA).toEqual({ mid: 850, upper: 500 });
   });
 });
 
@@ -157,6 +161,44 @@ describe('colors a 500 hPa', () => {
     const [r, g, b] = surfaceTempRgb(-45, 'upper');
     expect(surfaceTempLegendGradient('upper')).toContain(`rgb(${r},${g},${b}) 0%`);
     expect(surfaceTempLegendGradient('upper')).not.toBe(surfaceTempLegendGradient());
+  });
+});
+
+describe('colors a 850 hPa', () => {
+  it("els colors de l'app, en el mateix ordre, un cada 6 graus de -30 a 30 °C", () => {
+    MID_TEMP_STOPS.forEach(({ celsius, color }) => expect(hex(surfaceTempRgb(celsius, 'mid'))).toBe(color));
+    expect(MID_TEMP_STOPS.map((s) => s.celsius)).toEqual([-30, -24, -18, -12, -6, 0, 6, 12, 18, 24, 30]);
+    expect(MID_TEMP_STOPS.map((s) => s.color)).toEqual(UPPER_TEMP_STOPS.map((s) => s.color));
+    expect([-12, -6, 0, 6, 12, 18, 24].map((c) => hex(surfaceTempRgb(c, 'mid'))))
+      .toEqual([-10, 0, 8.5, 16, 23, 29, 36].map((c) => getAbsoluteColor(c)));
+  });
+
+  it('la neu i la calor es distingeixen: -5, 0 i 5 °C, i 15, 20 i 25 °C, cadascun del seu color', () => {
+    const snow = [-5, 0, 5].map((c) => hex(surfaceTempRgb(c, 'mid')));
+    expect(new Set(snow).size).toBe(3);
+    const heat = [15, 20, 25].map((c) => hex(surfaceTempRgb(c, 'mid')));
+    expect(new Set(heat).size).toBe(3);
+    // A 2 m, la mateixa temperatura és d'un altre color: cada nivell té la seva paleta.
+    expect(hex(surfaceTempRgb(0, 'mid'))).not.toBe(hex(surfaceTempRgb(0)));
+  });
+
+  it("sense el magenta dels nuclis de pluja forta que s'hi pinten a sobre", () => {
+    const rainCores = RAIN_OVER_TEMP_STOPS.filter((s) => s.dbz >= 44).map((s) => `#${s.rgba.slice(0, 3).map((c) => c.toString(16).padStart(2, '0')).join('')}`);
+    MID_TEMP_STOPS.forEach(({ color }) => expect(rainCores).not.toContain(color));
+  });
+
+  it("l'escala de la biblioteca cobreix l'hivern siberià i l'estiu del Sàhara", () => {
+    const scale = surfaceTempColorScale('mid');
+    expect(scale.min).toBeLessThanOrEqual(-40);
+    expect(scale.max).toBeGreaterThanOrEqual(34);
+    expect(scale.colors).toHaveLength((scale.max - scale.min) / 0.5);
+  });
+
+  it('la llegenda, de -20 a 30 °C, amb el degradat dels mateixos colors', () => {
+    expect(TEMP_LEGEND.mid).toEqual({ min: -20, max: 30, ticks: [-20, -10, 0, 10, 20, 30] });
+    const [r, g, b] = surfaceTempRgb(-20, 'mid');
+    expect(surfaceTempLegendGradient('mid')).toContain(`rgb(${r},${g},${b}) 0%`);
+    expect(surfaceTempLegendGradient('mid')).not.toBe(surfaceTempLegendGradient('upper'));
   });
 });
 

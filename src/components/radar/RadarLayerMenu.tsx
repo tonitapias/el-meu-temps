@@ -32,8 +32,10 @@ import {
   type AirmassSource,
   HdAgency,
   OverlayToggleKey,
-  getCloudSource
+  getCloudSource,
+  tempLevelOf
 } from '../../utils/radarPhysics';
+import type { TempLevel } from '../../utils/surfaceTemperature';
 import { countActiveLayers } from '../../utils/radarLayerPrefs';
 import { windViewOverlays } from '../../utils/windField';
 
@@ -337,7 +339,8 @@ function PictureOption({
   );
 }
 
-// Dues o tres opcions de text en una càpsula (role="radiogroup").
+// Dues o tres opcions de text en una càpsula (role="radiogroup"). `sub`, una segona línia més petita (l'altitud dels
+// nivells de la temperatura): així el text llarg no es parteix per qualsevol lloc.
 function Segmented<T extends string | boolean>({
   label,
   options,
@@ -346,7 +349,7 @@ function Segmented<T extends string | boolean>({
   accent = 'cyan'
 }: {
   label: string;
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; sub?: string }[];
   value: T;
   onChange: (value: T) => void;
   accent?: 'cyan' | 'indigo';
@@ -370,6 +373,8 @@ function Segmented<T extends string | boolean>({
             }`}
           >
             {option.label}
+            {/* L'espai, fora de la línia de sota: el nom accessible és «850 hPa uns 1.500 m». */}
+            {option.sub && <>{' '}<span className="block text-[11px] font-medium opacity-75">{option.sub}</span></>}
           </button>
         );
       })}
@@ -520,10 +525,12 @@ export function RadarLayerMenu({
     airmass: airmassSource === 'msg'
       ? t('cloudsAirmassDesc', 'Aire fred, sec o càlid en alçada (Airmass), una imatge cada 15 minuts')
       : t('cloudsAirmassDescGlobal', 'Aire fred, sec o càlid en alçada (Airmass), una imatge cada 3 hores'),
-    // «En alçada», la de 500 hPa de l'ECMWF (cada 3 hores).
-    temperature: overlays.temperatureUpper
-      ? t('cloudsUpperTempDesc', "Temperatura a 500 hPa (uns 5.500 m) de l'ECMWF, cada 3 hores: hi destaquen els embossaments d'aire fred")
-      : t('cloudsAirmassSurfaceDesc', 'Temperatura a 2 m segons el model, hora a hora')
+    // En alçada, la de 850 o 500 hPa de l'ECMWF (cada 3 hores).
+    temperature: {
+      surface: t('cloudsAirmassSurfaceDesc', 'Temperatura a 2 m segons el model, hora a hora'),
+      mid: t('cloudsMidTempDesc', "Temperatura a 850 hPa (uns 1.500 m) de l'ECMWF, cada 3 hores: la massa d'aire que arriba, amb les línies de 0 i -5 °C (neu) i de 20 °C (calor)"),
+      upper: t('cloudsUpperTempDesc', "Temperatura a 500 hPa (uns 5.500 m) de l'ECMWF, cada 3 hores: hi destaquen els embossaments d'aire fred")
+    }[tempLevelOf(overlays)]
   }[backdrop];
   const selectBackdrop = (next: Backdrop) => {
     if (next === backdrop) return;
@@ -609,18 +616,25 @@ export function RadarLayerMenu({
       sub: baseLayers[activeBaseLayer]?.name ?? ''
     }
   ];
-  // Temperatura: a 2 m o a 500 hPa (només al radar: el mapa de vent no la dibuixa).
+  // Temperatura: a 2 m, a 850 hPa o a 500 hPa (només al radar: el mapa de vent no la dibuixa). Els dos nivells en
+  // alçada són dos interruptors (Overlays): en triar-ne un, l'altre s'apaga.
+  const tempLevel = tempLevelOf(overlays);
+  const selectTempLevel = (next: TempLevel) => {
+    if (overlays.temperatureUpper !== (next === 'upper')) toggleOverlay('temperatureUpper');
+    if (overlays.temperatureMid !== (next === 'mid')) toggleOverlay('temperatureMid');
+  };
   const temperatureLevel = (
     <div className="space-y-1.5">
       <h3 id={ids.temperature} className="text-xs font-semibold text-slate-300">{t('cloudsTemperature', 'Temperatura')}</h3>
-      <Segmented
+      <Segmented<TempLevel>
         label={t('tempLevelLabel', 'Nivell de la temperatura')}
         options={[
-          { value: false, label: t('tempLevelSurface', 'En superfície') },
-          { value: true, label: t('tempLevelUpper', 'En alçada · 500 hPa') }
+          { value: 'surface', label: t('tempLevelSurface', 'En superfície'), sub: t('tempLevelSurfaceSub', 'a 2 m') },
+          { value: 'mid', label: t('tempLevelMid', '850 hPa'), sub: t('tempLevelMidSub', 'uns 1.500 m') },
+          { value: 'upper', label: t('tempLevelUpper', '500 hPa'), sub: t('tempLevelUpperSub', 'uns 5.500 m') }
         ]}
-        value={overlays.temperatureUpper}
-        onChange={() => toggleOverlay('temperatureUpper')}
+        value={tempLevel}
+        onChange={selectTempLevel}
       />
     </div>
   );

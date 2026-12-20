@@ -5,10 +5,10 @@ import { getCardinalLabel } from './astronomyMath';
 import { formatTemp, type WeatherUnit } from './formatters';
 import { sampleSpeed, sampleWind, type SpeedGrid, type WindGrid } from './windField';
 import type { Language } from '../translations';
-import type { TempLevel } from './surfaceTemperature';
+import { TEMP_LEVEL_HPA, type TempLevel } from './surfaceTemperature';
 
 export type MapProbeValue =
-  // level: a 2 m (sense, o 'surface') o a 500 hPa ('upper').
+  // level: a 2 m (sense, o 'surface'), a 850 hPa ('mid') o a 500 hPa ('upper').
   | { kind: 'temperature'; celsius: number; label: string; validSec: number; level?: TempLevel }
   | { kind: 'wind'; kmh: number; fromDeg: number | null; gust: boolean; label: string; validSec: number };
 
@@ -42,7 +42,7 @@ export async function sampleTemperature(
     try {
       const { value } = await read(layer.omUrl);
       if (Number.isFinite(value)) {
-        return { kind: 'temperature', celsius: value, label: layer.label, validSec: layer.validSec, ...(layer.level === 'upper' ? { level: 'upper' as const } : {}) };
+        return { kind: 'temperature', celsius: value, label: layer.label, validSec: layer.validSec, ...(layer.level && layer.level !== 'surface' ? { level: layer.level } : {}) };
       }
     } catch {
       // Encara sense dades d'aquesta capa (acaba d'arribar): la de sota.
@@ -85,7 +85,8 @@ export const probeMainText = (value: MapProbeValue, unit: WeatherUnit): string =
  */
 export const probeSubText = (value: MapProbeValue, time: string, lang: Language, gustWord: string): string => {
   const parts: string[] = [];
-  if (value.kind === 'temperature' && value.level === 'upper') parts.push('500 hPa');
+  const hpa = value.kind === 'temperature' && value.level ? TEMP_LEVEL_HPA[value.level] : undefined;
+  if (hpa) parts.push(`${hpa} hPa`);
   if (value.kind === 'wind') {
     if (value.gust) parts.push(gustWord);
     if (value.fromDeg !== null) parts.push(getCardinalLabel(value.fromDeg, lang));

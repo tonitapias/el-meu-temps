@@ -84,6 +84,15 @@ describe('sampleTemperature', () => {
     expect(await sampleTemperature([upper], async () => ({ value: -31.4 })))
       .toEqual({ kind: 'temperature', celsius: -31.4, label: 'ECMWF', validSec: 10800, level: 'upper' });
   });
+
+  it('de la de 850 hPa, també; de la de 2 m, sense nivell', async () => {
+    const mid = { omUrl: 'om://mid', label: 'ECMWF', validSec: 10800, level: 'mid' as const };
+    expect(await sampleTemperature([mid], async () => ({ value: -4.6 })))
+      .toEqual({ kind: 'temperature', celsius: -4.6, label: 'ECMWF', validSec: 10800, level: 'mid' });
+    const surface = { omUrl: 'om://sfc', label: 'AROME HD', validSec: 10800, level: 'surface' as const };
+    expect(await sampleTemperature([surface], async () => ({ value: 7 })))
+      .toEqual({ kind: 'temperature', celsius: 7, label: 'AROME HD', validSec: 10800 });
+  });
 });
 
 describe('textos de l\'etiqueta', () => {
@@ -100,6 +109,8 @@ describe('textos de l\'etiqueta', () => {
     expect(probeMainText(wind, 'C')).toBe('23 km/h');
     expect(probeSubText(temp, '20:00', 'ca', 'Ratxa')).toBe('AROME HD · 20:00');
     expect(probeSubText({ ...temp, label: 'ECMWF', level: 'upper' }, '21:00', 'ca', 'Ratxa')).toBe('500 hPa · ECMWF · 21:00');
+    expect(probeSubText({ ...temp, label: 'ECMWF', level: 'mid' }, '21:00', 'ca', 'Ratxa')).toBe('850 hPa · ECMWF · 21:00');
+    expect(probeSubText({ ...temp, level: 'surface' }, '20:00', 'ca', 'Ratxa')).toBe('AROME HD · 20:00');
     expect(probeSubText(wind, '20:00', 'ca', 'Ratxa')).toBe(`${getCardinalLabel(315, 'ca')} · AROME · 20:00`);
     expect(probeSubText({ ...wind, gust: true }, '20:00', 'en', 'Gust')).toBe(`Gust · ${getCardinalLabel(315, 'en')} · AROME · 20:00`);
     expect(probeSubText({ ...wind, fromDeg: null }, '20:00', 'ca', 'Ratxa')).toBe('AROME · 20:00');
