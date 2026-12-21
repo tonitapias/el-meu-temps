@@ -233,6 +233,41 @@ describe('WeatherRepository — barreja amb AIFS dels dies 4-7', () => {
     });
 });
 
+describe('WeatherRepository — isoterma 0 °C a la zona de l\'AROME HD', () => {
+    // Una hora d'ICON a 1.400 m i GFS a 800 m, el cas de Vielha el 20-12-2026; i una hora sense isoterma principal.
+    const isothermResponse = (): FetchResult => ({
+        ...globalResponse(),
+        weatherRaw: {
+            current: { time: '2026-12-20T12:00', temperature_2m: 1 },
+            hourly: {
+                time: ['2026-12-20T12:00', '2026-12-20T13:00'],
+                temperature_2m: [1, 1],
+                freezing_level_height: [1400, null],
+                temperature_2m_gfs_global: [1, 1],
+                freezing_level_height_gfs_global: [800, 900]
+            },
+            daily: { time: ['2026-12-20'] }
+        } as unknown as WeatherData
+    });
+
+    beforeEach(() => {
+        store.clear();
+        vi.clearAllMocks();
+        vi.mocked(fetchAllWeatherData).mockImplementation(async () => isothermResponse());
+        vi.mocked(getRegionalHDData).mockResolvedValue({} as WeatherData);
+    });
+
+    it('dins de la zona, la sèrie porta la mitjana amb GFS (i GFS sol on falta la principal)', async () => {
+        const { data } = await load(GIRONA, workerOk);
+        expect(data.hourly.freezing_level_height).toEqual([1100, 900]);
+    });
+
+    it('fora de la zona, la isoterma queda la de la sèrie principal', async () => {
+        const { data } = await load(CAPE_TOWN, workerOk);
+        expect(data.hourly.freezing_level_height).toEqual([1400, null]);
+    });
+});
+
 describe('WeatherRepository — filtre de pluja tropical', () => {
     beforeEach(() => {
         store.clear();
