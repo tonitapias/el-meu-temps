@@ -6,6 +6,7 @@ import { hasModelComparison } from '../utils/comparisonForecast';
 import { injectBaseRainEvidence } from '../utils/regionalModelEngine';
 import { injectEngineSnowfall } from '../utils/engineSnowfall';
 import { injectAifsTemperatureBlend } from '../utils/aifsTemperatureBlend';
+import { injectFreezingLevelBlend } from '../utils/freezingLevelBlend';
 import { injectTropicalRainGate } from '../utils/tropicalRainGate';
 import { rollSnapshotForward } from '../utils/offlineSnapshot';
 import { isRegionalModelActive, selectRegionalModel, type RegionalModel } from '../constants/regionalModels';
@@ -161,7 +162,12 @@ const fetchFreshWeather = async (
     // sortir de la mateixa temperatura que la icona.
     processedData = injectAifsTemperatureBlend(processedData);
 
-    // 3d. Neu acumulada amb la mateixa pluja i el mateix motor que la icona de cada hora (vegeu engineSnowfall.ts).
+    // 3d. A la zona de l'AROME HD, isoterma 0 °C = mitjana de la principal (ICON) i la de GFS (vegeu
+    // freezingLevelBlend.ts). Va DESPRÉS del model regional (no toca les hores on aquest porta la seva) i ABANS de la
+    // neu, que surt de la icona de cada hora i, per tant, de la isoterma.
+    processedData = injectFreezingLevelBlend(processedData, lat, lon);
+
+    // 3e. Neu acumulada amb la mateixa pluja i el mateix motor que la icona de cada hora (vegeu engineSnowfall.ts).
     processedData = injectEngineSnowfall(processedData);
 
     // 4. Finalització i Normalització de lloc

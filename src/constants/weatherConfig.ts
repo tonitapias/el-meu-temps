@@ -162,6 +162,8 @@ export const WEATHER_THRESHOLDS = {
     //  - fer-lo dependre de la humitat de superfície (aire sec → cota més baixa pel refredament per evaporació:
     //    300 + k·(100 − HR)) sempre ho empitjora (k = 5: 0,669; k = 10: 0,620). Prop de la cota, l'HR de superfície gairebé
     //    no separa la neu de la pluja (mediana 90 % contra 88 %): el que compta és l'aire de sobre, que la superfície no veu.
+    // Reconfirmat al Pirineu (XEMA, cinc hiverns, des. 2026) amb la isoterma de la zona de l'AROME HD, que és la mitjana
+    // d'ICON i GFS: el marge triat deixant fora cada hivern queda a 250-400 m segons la veritat (vegeu freezingLevelBlend.ts).
     FREEZING_BUFFER: 300
   },
 
