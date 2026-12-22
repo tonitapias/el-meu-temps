@@ -1,7 +1,8 @@
 // src/utils/freezingLevelBlend.ts
-// Isoterma 0 °C a la zona de l'AROME HD (França, Catalunya i bona part de la península): la mitjana de la de la sèrie
-// principal i la de GFS, que ja arriba a la petició de comparació (vegeu API_COMPARISON_MODELS). La cota de neu, les
-// icones, la neu acumulada i el text de la IA en surten (tots llegeixen `hourly.freezing_level_height`).
+// Isoterma 0 °C a la zona de l'AROME HD (França, Catalunya i bona part de la península) i a la de MeteoSwiss (més avall):
+// la mitjana de la de la sèrie principal i la de GFS, que ja arriba a la petició de comparació (vegeu
+// API_COMPARISON_MODELS). La cota de neu, les icones, la neu acumulada i el text de la IA en surten (tots llegeixen
+// `hourly.freezing_level_height`).
 //
 // PER QUÈ: l'AROME HD no publica isoterma i la sèrie principal hi porta la d'ICON (best_match = icon_seamless: ICON global
 // a 36 de 43 estacions del Pirineu, ICON-EU al Prepirineu, Barcelona i Madrid, ICON-D2 a París). Quan neva amb poc
@@ -27,20 +28,44 @@
 // d'Urgell, Sort) continuen sense neu prevista; cap model global no hi veu el fred. Informe i scripts:
 // meteoai-verificacio/cota-neu/pirineu-2026-12/hist.
 //
-// Fora de la zona de l'AROME HD no es toca: als altres models regionals la isoterma pot ser la seva, i no s'ha verificat.
-// Una hora on el model regional ha escrit la seva isoterma (REGIONAL_FREEZING_FLAG_KEY) tampoc. Si a una hora li falta
-// una de les dues isotermes, s'hi posa l'altra (abans, els lectors ja passaven a GFS quan faltava la principal).
-import { REGIONAL_FREEZING_FLAG_KEY, selectRegionalModel } from '../constants/regionalModels';
+// ZONA DE METEOSWISS (Suïssa i els Alps del voltant): la mitjana també, i aquí sí que inclou les hores on la isoterma és
+// la del model regional (ICON-CH2, 2 km, els cinc primers dies); la resta d'hores són d'ICON, com a l'AROME HD.
+// VERIFICAT (des. 2026) amb SwissMetNet, 138 estacions, els dos hiverns amb ICON-CH2 a l'arxiu (2025-26 i 2026-27 fins
+// al 20-12), 60.194 hores amb precipitació i les mateixes tres veritats:
+//   - hores d'ICON-CH2: CSI +0,009 [+0,004, +0,013] (Tw <= 0,5 °C), +0,010 (Tw <= 0 °C), +0,008 [+0,000, +0,015] (sensors);
+//     neu no vista 2.695 → 2.528 hores i falsa neu 613 → 577. Millora tots dos hiverns amb les tres veritats; el guany és
+//     al terreny obert i a les valls mitjanes, no a les valls fondes;
+//   - hores d'ICON (icon_seamless): +0,039 [+0,032, +0,047], com al Pirineu;
+//   - descartats: ICON-CH1 d'1 km (-0,003), ICON-D2 (-0,036) i un marge més gran a les valls fondes (hi guanya amb fred
+//     estancat i hi perd al març; el que es tria un hivern no serveix a l'altre). LÍMIT: al fons de les valls fondes ICON-CH2
+//     fa +0,6 °C massa a 2 m quan neva i no hi veu el fred (Sion). Informe i scripts: meteoai-verificacio/cota-neu/alps-2026-12.
+//
+// Fora d'aquestes dues zones no es toca: als altres models regionals la isoterma pot ser la seva, i no s'ha verificat. A
+// la de l'AROME HD (que no en publica) una hora on el model regional ha escrit la seva isoterma
+// (REGIONAL_FREEZING_FLAG_KEY) tampoc. Si a una hora li falta una de les dues isotermes, s'hi posa l'altra (abans, els
+// lectors ja passaven a GFS quan faltava la principal).
+import { REGIONAL_FREEZING_FLAG_KEY, selectRegionalModel, type RegionalModel } from '../constants/regionalModels';
 import type { ExtendedWeatherData } from '../types/weatherLogicTypes';
 import { extractValidNum } from './weatherMath';
 
-/** El punt és a la zona de l'AROME HD, on es fa la mitjana. */
+/** Zones on es fa la mitjana. `regionalHours`: també a les hores on el model regional ha escrit la seva isoterma. */
+const BLEND_ZONES: Partial<Record<RegionalModel['id'], { regionalHours: boolean }>> = {
+    AROME_HD: { regionalHours: false },
+    METEOSWISS: { regionalHours: true }
+};
+
+const blendZoneAt = (lat: number | null | undefined, lon: number | null | undefined) => {
+    const id = selectRegionalModel(lat, lon)?.id;
+    return id ? BLEND_ZONES[id] ?? null : null;
+};
+
+/** El punt és a la zona de l'AROME HD o a la de MeteoSwiss, on es fa la mitjana. */
 export const isFreezingLevelBlendZone = (lat: number | null | undefined, lon: number | null | undefined): boolean =>
-    selectRegionalModel(lat, lon)?.id === 'AROME_HD';
+    blendZoneAt(lat, lon) !== null;
 
 type NumericSeries = Array<number | null>;
 
-/** Isoterma de cada hora: la mitjana de la principal i la de GFS a la zona de l'AROME HD. No muta les dades d'entrada. */
+/** Isoterma de cada hora: la mitjana de la principal i la de GFS a les zones de BLEND_ZONES. No muta les dades d'entrada. */
 export const injectFreezingLevelBlend = (
     data: ExtendedWeatherData,
     lat: number | null | undefined,
@@ -48,10 +73,11 @@ export const injectFreezingLevelBlend = (
 ): ExtendedWeatherData => {
     const hourly = data?.hourly as unknown as Record<string, unknown> | undefined;
     const gfs = data?.hourlyComparison?.gfs;
-    if (!hourly || !Array.isArray(hourly.time) || !Array.isArray(gfs) || !isFreezingLevelBlendZone(lat, lon)) return data;
+    const zone = blendZoneAt(lat, lon);
+    if (!hourly || !Array.isArray(hourly.time) || !Array.isArray(gfs) || !zone) return data;
 
     const own = Array.isArray(hourly.freezing_level_height) ? (hourly.freezing_level_height as NumericSeries) : [];
-    const regionalHours = hourly[REGIONAL_FREEZING_FLAG_KEY] as NumericSeries | undefined;
+    const regionalHours = zone.regionalHours ? undefined : (hourly[REGIONAL_FREEZING_FLAG_KEY] as NumericSeries | undefined);
     let changed = false;
 
     const blended: NumericSeries = (hourly.time as unknown[]).map((_, i) => {

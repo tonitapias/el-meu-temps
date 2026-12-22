@@ -9,6 +9,7 @@ import type { ExtendedWeatherData } from '../types/weatherLogicTypes';
 import type { AirQualityData, WeatherData } from '../types/weather';
 import type { FetchResult } from '../services/weatherService';
 import { TROPICAL_RAIN_GATE_KEY } from '../utils/tropicalRainGate';
+import { REGIONAL_FREEZING_FLAG_KEY } from '../constants/regionalModels';
 
 // Cache en memòria amb l'instant de desar (com cacheService.getEntry): el TTL de 15 minuts l'aplica el repositori.
 const { store } = vi.hoisted(() => ({ store: new Map<string, { data: unknown; savedAt: number }>() }));
@@ -27,6 +28,7 @@ vi.mock('../services/weatherService', () => ({ fetchAllWeatherData: vi.fn() }));
 vi.mock('../services/weatherApi', () => ({ getRegionalHDData: vi.fn() }));
 
 const GIRONA = { lat: 41.98, lon: 2.82 };        // zona d'AROME HD
+const ZURICH = { lat: 47.38, lon: 8.54 };        // zona de MeteoSwiss
 const CAPE_TOWN = { lat: -33.92, lon: 18.42 };   // cap model regional
 const NATAL = { lat: -5.79, lon: -35.21 };       // tròpic, cap model regional
 
@@ -233,7 +235,7 @@ describe('WeatherRepository — barreja amb AIFS dels dies 4-7', () => {
     });
 });
 
-describe('WeatherRepository — isoterma 0 °C a la zona de l\'AROME HD', () => {
+describe('WeatherRepository — isoterma 0 °C a les zones de l\'AROME HD i de MeteoSwiss', () => {
     // Una hora d'ICON a 1.400 m i GFS a 800 m, el cas de Vielha el 20-12-2026; i una hora sense isoterma principal.
     const isothermResponse = (): FetchResult => ({
         ...globalResponse(),
@@ -262,7 +264,17 @@ describe('WeatherRepository — isoterma 0 °C a la zona de l\'AROME HD', () => 
         expect(data.hourly.freezing_level_height).toEqual([1100, 900]);
     });
 
-    it('fora de la zona, la isoterma queda la de la sèrie principal', async () => {
+    it('a la de MeteoSwiss, també a les hores on ICON-CH2 ha escrit la seva isoterma', async () => {
+        // Com regionalModelEngine: la isoterma del model regional a la primera hora, amb la seva marca.
+        const workerMeteoSwiss: WorkerFn = async (base) => ({
+            ...base,
+            hourly: { ...base.hourly, freezing_level_height: [1600, null], [REGIONAL_FREEZING_FLAG_KEY]: [1, null] }
+        } as unknown as ExtendedWeatherData);
+        const { data } = await load(ZURICH, workerMeteoSwiss);
+        expect(data.hourly.freezing_level_height).toEqual([1200, 900]);
+    });
+
+    it('fora de les zones, la isoterma queda la de la sèrie principal', async () => {
         const { data } = await load(CAPE_TOWN, workerOk);
         expect(data.hourly.freezing_level_height).toEqual([1400, null]);
     });
