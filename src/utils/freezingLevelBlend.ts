@@ -1,6 +1,6 @@
 // src/utils/freezingLevelBlend.ts
-// Isoterma 0 °C a la zona de l'AROME HD (França, Catalunya i bona part de la península) i a la de MeteoSwiss (més avall):
-// la mitjana de la de la sèrie principal i la de GFS, que ja arriba a la petició de comparació (vegeu
+// Isoterma 0 °C a la zona de l'AROME HD (França, Catalunya i bona part de la península) i a les de MeteoSwiss i GeoSphere
+// (més avall): la mitjana de la de la sèrie principal i la de GFS, que ja arriba a la petició de comparació (vegeu
 // API_COMPARISON_MODELS). La cota de neu, les icones, la neu acumulada i el text de la IA en surten (tots llegeixen
 // `hourly.freezing_level_height`).
 //
@@ -40,8 +40,19 @@
 //     estancat i hi perd al març; el que es tria un hivern no serveix a l'altre). LÍMIT: al fons de les valls fondes ICON-CH2
 //     fa +0,6 °C massa a 2 m quan neva i no hi veu el fred (Sion). Informe i scripts: meteoai-verificacio/cota-neu/alps-2026-12.
 //
-// Fora d'aquestes dues zones no es toca: als altres models regionals la isoterma pot ser la seva, i no s'ha verificat. A
-// la de l'AROME HD (que no en publica) una hora on el model regional ha escrit la seva isoterma
+// ZONA DE GEOSPHERE (Àustria al nord de 47,2° N i a l'est de 10,8° E: Innsbruck, Salzburg, Linz, Viena): C-LAEF no
+// publica isoterma i la sèrie hi porta la d'ICON (best_match = icon_seamless, comprovat). VERIFICAT (des. 2026) amb les
+// estacions TAWES de GeoSphere Austria, 102 a la zona, dos hiverns (2025-26 i 2026-27 fins al 21-12), mateixes veritats:
+//   - CSI +0,023 [+0,011, +0,036] (Tw <= 0,5 °C), +0,025 [+0,013, +0,039] (Tw <= 0 °C), +0,043 [+0,015, +0,070]
+//     (sensors); neu no vista 3.316 → 3.015 hores, falsa neu 72 → 77. Guanya als cims i al terreny obert; a les valls
+//     fondes (Innsbruck aeroport) no hi canvia res;
+//   - el requadre també agafa el sud de Baviera (Munic), Bratislava i la vora oest d'Hongria, sense estacions a l'estudi;
+//   - NO a la zona d'ItaliaMeteo (sud d'Àustria, ICON-2I): -0,004 [-0,022, +0,014] en conjunt i -0,044 [-0,074, -0,013]
+//     a les valls fondes del Drau i del Gail. Ni a la de CHMI (nord d'Àustria i Txèquia): +0,023 no significatiu amb 14
+//     estacions austríaques i cap de txeca. Informe i scripts: meteoai-verificacio/cota-neu/austria-2026-12.
+//
+// Fora d'aquestes tres zones no es toca: als altres models regionals la isoterma pot ser la seva, i no s'ha verificat.
+// A les de l'AROME HD i GeoSphere (que no en publiquen) una hora on el model regional ha escrit la seva isoterma
 // (REGIONAL_FREEZING_FLAG_KEY) tampoc. Si a una hora li falta una de les dues isotermes, s'hi posa l'altra (abans, els
 // lectors ja passaven a GFS quan faltava la principal).
 import { REGIONAL_FREEZING_FLAG_KEY, selectRegionalModel, type RegionalModel } from '../constants/regionalModels';
@@ -51,7 +62,8 @@ import { extractValidNum } from './weatherMath';
 /** Zones on es fa la mitjana. `regionalHours`: també a les hores on el model regional ha escrit la seva isoterma. */
 const BLEND_ZONES: Partial<Record<RegionalModel['id'], { regionalHours: boolean }>> = {
     AROME_HD: { regionalHours: false },
-    METEOSWISS: { regionalHours: true }
+    METEOSWISS: { regionalHours: true },
+    GEOSPHERE_AT: { regionalHours: false }
 };
 
 const blendZoneAt = (lat: number | null | undefined, lon: number | null | undefined) => {
@@ -59,7 +71,7 @@ const blendZoneAt = (lat: number | null | undefined, lon: number | null | undefi
     return id ? BLEND_ZONES[id] ?? null : null;
 };
 
-/** El punt és a la zona de l'AROME HD o a la de MeteoSwiss, on es fa la mitjana. */
+/** El punt és a la zona de l'AROME HD, de MeteoSwiss o de GeoSphere, on es fa la mitjana. */
 export const isFreezingLevelBlendZone = (lat: number | null | undefined, lon: number | null | undefined): boolean =>
     blendZoneAt(lat, lon) !== null;
 

@@ -165,7 +165,9 @@ export const WEATHER_THRESHOLDS = {
     // Reconfirmat al Pirineu (XEMA, cinc hiverns, des. 2026) amb la isoterma de la zona de l'AROME HD, que és la mitjana
     // d'ICON i GFS: el marge triat deixant fora cada hivern queda a 250-400 m segons la veritat (vegeu freezingLevelBlend.ts).
     // A Suïssa (SwissMetNet, 138 estacions, dos hiverns) el millor marge fix és 250 m al terreny obert i al cim, i 350-500 m
-    // a les valls; un marge per fondària de vall no aguanta d'un hivern a l'altre, i es queda el de 300 m.
+    // a les valls; un marge per fondària de vall no aguanta d'un hivern a l'altre, i es queda el de 300 m. A Àustria (GeoSphere,
+    // 186 estacions, dos hiverns) passa el mateix: 400 m o el marge de vall hi guanyen a les valls, però canvien de signe
+    // segons l'hivern i la veritat.
     FREEZING_BUFFER: 300
   },
 

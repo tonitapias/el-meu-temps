@@ -8,6 +8,9 @@ const VIELHA = { lat: 42.70, lon: 0.80 };     // AROME HD
 const PARIS = { lat: 48.86, lon: 2.35 };      // AROME HD (també dins del requadre d'ICON-D2, però AROME va abans)
 const ZURICH = { lat: 47.38, lon: 8.54 };     // MeteoSwiss
 const MILAN = { lat: 45.46, lon: 9.19 };      // ItaliaMeteo (just al sud del requadre de MeteoSwiss)
+const INNSBRUCK = { lat: 47.26, lon: 11.36 }; // GeoSphere (C-LAEF, sense isoterma pròpia)
+const KLAGENFURT = { lat: 46.65, lon: 14.32 }; // ItaliaMeteo (sud d'Àustria)
+const ZWETTL = { lat: 48.62, lon: 15.20 };    // CHMI (nord d'Àustria)
 const AMSTERDAM = { lat: 52.37, lon: 4.90 };  // KNMI
 const CAPE_TOWN = { lat: -33.92, lon: 18.42 }; // cap model regional
 
@@ -30,10 +33,13 @@ const build = (
 const fl = (d: ExtendedWeatherData) => d.hourly.freezing_level_height as Array<number | null>;
 
 describe('isFreezingLevelBlendZone', () => {
-    it('només a les zones de l\'AROME HD i de MeteoSwiss', () => {
+    it('només a les zones de l\'AROME HD, de MeteoSwiss i de GeoSphere', () => {
         expect(isFreezingLevelBlendZone(VIELHA.lat, VIELHA.lon)).toBe(true);
         expect(isFreezingLevelBlendZone(PARIS.lat, PARIS.lon)).toBe(true);
         expect(isFreezingLevelBlendZone(ZURICH.lat, ZURICH.lon)).toBe(true);
+        expect(isFreezingLevelBlendZone(INNSBRUCK.lat, INNSBRUCK.lon)).toBe(true);
+        expect(isFreezingLevelBlendZone(KLAGENFURT.lat, KLAGENFURT.lon)).toBe(false);
+        expect(isFreezingLevelBlendZone(ZWETTL.lat, ZWETTL.lon)).toBe(false);
         expect(isFreezingLevelBlendZone(MILAN.lat, MILAN.lon)).toBe(false);
         expect(isFreezingLevelBlendZone(AMSTERDAM.lat, AMSTERDAM.lon)).toBe(false);
         expect(isFreezingLevelBlendZone(CAPE_TOWN.lat, CAPE_TOWN.lon)).toBe(false);
@@ -71,8 +77,13 @@ describe('injectFreezingLevelBlend', () => {
         expect((out.hourly as unknown as Record<string, unknown>)[REGIONAL_FREEZING_FLAG_KEY]).toEqual(flags);
     });
 
-    it('fora de les dues zones no fa res', () => {
-        for (const where of [MILAN, AMSTERDAM, CAPE_TOWN]) {
+    it('a la de GeoSphere fa la mitjana i, com a l\'AROME HD, no toca les hores amb isoterma regional', () => {
+        const data = build([1400, 1400, 1400, 1400], [800, 800, 800, 800], { [REGIONAL_FREEZING_FLAG_KEY]: [null, null, 1, null] });
+        expect(fl(injectFreezingLevelBlend(data, INNSBRUCK.lat, INNSBRUCK.lon))).toEqual([1100, 1100, 1400, 1100]);
+    });
+
+    it('fora de les tres zones no fa res', () => {
+        for (const where of [MILAN, KLAGENFURT, ZWETTL, AMSTERDAM, CAPE_TOWN]) {
             const data = build([1400, 1400, 1400, 1400], [800, 800, 800, 800]);
             expect(injectFreezingLevelBlend(data, where.lat, where.lon)).toBe(data);
         }

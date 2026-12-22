@@ -162,10 +162,10 @@ const fetchFreshWeather = async (
     // sortir de la mateixa temperatura que la icona.
     processedData = injectAifsTemperatureBlend(processedData);
 
-    // 3d. A les zones de l'AROME HD i de MeteoSwiss, isoterma 0 °C = mitjana de la principal (ICON o ICON-CH2) i la de
-    // GFS (vegeu freezingLevelBlend.ts). Va DESPRÉS del model regional (a la de MeteoSwiss en barreja la isoterma; a la
-    // de l'AROME HD no toca les hores on el regional porta la seva) i ABANS de la neu, que surt de la icona de cada hora
-    // i, per tant, de la isoterma.
+    // 3d. A les zones de l'AROME HD, de MeteoSwiss i de GeoSphere, isoterma 0 °C = mitjana de la principal (ICON o
+    // ICON-CH2) i la de GFS (vegeu freezingLevelBlend.ts). Va DESPRÉS del model regional (a la de MeteoSwiss en barreja la
+    // isoterma; a les altres no toca les hores on el regional porta la seva) i ABANS de la neu, que surt de la icona de
+    // cada hora i, per tant, de la isoterma.
     processedData = injectFreezingLevelBlend(processedData, lat, lon);
 
     // 3e. Neu acumulada amb la mateixa pluja i el mateix motor que la icona de cada hora (vegeu engineSnowfall.ts).
