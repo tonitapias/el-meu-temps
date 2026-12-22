@@ -40,6 +40,7 @@ export default function RadarModal({ lat, lon, initialView = 'radar', onClose }:
 
   const [showLayerMenu, setShowLayerMenu] = useState(false);
   const layerMenuHistoryPushedRef = useRef(false);
+  const leftoverMenuEntryRef = useRef(false);
   
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -103,6 +104,12 @@ export default function RadarModal({ lat, lon, initialView = 'radar', onClose }:
 
     if (window.history.state?.modalId !== 'radarLive') {
       window.history.pushState({ modalId: 'radarLive' }, '');
+    } else if (window.history.state.layerMenu && !leftoverMenuEntryRef.current) {
+      // La pàgina es va recarregar amb el menú de capes obert: l'historial encara en té l'entrada, però el menú no hi
+      // és. Se'n torna a la del radar. Un sol cop (el ref): amb StrictMode aquest efecte s'executa dues vegades abans
+      // que arribi el popstate, i dos retrocessos tancarien el radar.
+      leftoverMenuEntryRef.current = true;
+      window.history.back();
     }
 
     const handlePopState = (e: PopStateEvent) => {
@@ -139,7 +146,9 @@ export default function RadarModal({ lat, lon, initialView = 'radar', onClose }:
 
   useEffect(() => {
     if (showLayerMenu) {
-      window.history.pushState({ modalId: 'radarLive', layerMenu: true }, '');
+      // Si s'ha obert perquè s'ha arribat a la seva entrada («endavant», handlePopState), ja hi és: amb una altra a
+      // sobre, en tancar-lo s'aterrava a la primera i es tornava a obrir, sense fi.
+      if (!layerMenuHistoryPushedRef.current) window.history.pushState({ modalId: 'radarLive', layerMenu: true }, '');
       layerMenuHistoryPushedRef.current = true;
     } else if (layerMenuHistoryPushedRef.current) {
       if (window.history.state?.layerMenu) {
