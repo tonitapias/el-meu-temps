@@ -359,6 +359,47 @@ export function isLibreWxrStuck(lw: FrameChange | null, rv: FrameChange | null):
 
 type TimedSource = { host: string; radar?: { past?: Array<{ path: string; time: number | null }> } };
 
+// --- LibreWXR sense imatges ---
+// 2026-09-17: durant més de dues hores LibreWXR va publicar la llista d'hores, però cap imatge no arribava (la petició
+// quedava penjada). El mapa quedava sense pluja, com si no plogués. Les seves imatges triguen de 0,1 a 0,7 s, també les
+// que ha de generar (mesurat el 22-12 en vuit llocs), i pesen el doble o el triple que les de RainViewer.
+/** Espera abans del segon intent: un error d'un moment no vol dir que les imatges no arribin. */
+export const TILES_RECHECK_MS = 2000;
+// Més llarga que la de la comparació: amb una connexió fluixa, les quatre imatges alhora poden no arribar en 4 s.
+const TILES_RECHECK_TIMEOUT_MS = 6000;
+
+/** true si la imatge arriba (sense llegir-ne els píxels). Mai llença ni queda penjada. */
+function tileArrives(tileUrl: string, timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const timeoutId = setTimeout(() => resolve(false), timeoutMs);
+    const settle = (arrived: boolean) => {
+      clearTimeout(timeoutId);
+      resolve(arrived);
+    };
+    img.crossOrigin = 'anonymous';
+    img.onload = () => settle(true);
+    img.onerror = () => settle(false);
+    img.src = tileUrl;
+  });
+}
+
+/**
+ * Segon intent quan no s'han pogut llegir les imatges de LibreWXR. true: la més nova no arriba i la de RainViewer sí;
+ * false: arriba; null: no n'arriba cap de les dues (la connexió és la que falla) i no se sap.
+ */
+export async function areLibreWxrTilesDown(lw: TimedSource, rv: TimedSource, lat: number, lon: number): Promise<boolean | null> {
+  await new Promise((resolve) => setTimeout(resolve, TILES_RECHECK_MS));
+  const tile = lonLatToTile(lon, lat, STUCK_CHECK_ZOOM);
+  const [lwArrives, rvArrives] = await Promise.all([lw, rv].map((source) => {
+    const past = source.radar?.past ?? [];
+    return past.length > 0
+      && tileArrives(radarTileUrl(source.host, past[past.length - 1].path, tile), TILES_RECHECK_TIMEOUT_MS);
+  }));
+  if (lwArrives) return false;
+  return rvArrives ? true : null;
+}
+
 /** Canvi entre la primera i l'última imatge de la font a la tessel·la del lloc; null si no es pot mesurar. */
 export async function measureFrameChange(source: TimedSource, lat: number, lon: number): Promise<FrameChange | null> {
   const frames = (source.radar?.past ?? []).filter((f) => f.time !== null);

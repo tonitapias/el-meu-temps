@@ -2,9 +2,9 @@
 // Quina font de radar fa servir el mapa i quina poden llegir els avisos
 // (2026-11-12): RainViewer ja no anava per sobre de LibreWXR (dues paletes
 // barrejades) i LibreWXR publicava hores noves amb la imatge d'Europa quieta.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
-import { compareFrames, isLibreWxrStuck, type FrameChange } from '../utils/radarSampling';
+import { areLibreWxrTilesDown, compareFrames, isLibreWxrStuck, TILES_RECHECK_MS, type FrameChange } from '../utils/radarSampling';
 
 const change = vi.hoisted(() => ({ byHost: {} as Record<string, FrameChange | null>, calls: 0 }));
 vi.mock('../utils/radarSampling', async (orig) => ({
@@ -32,8 +32,24 @@ const MEASURED = {
     seattle: { lw: { changed: 2321, wet: 2352 }, rv: { changed: 2498, wet: 2563 } }
 };
 
+// Les imatges de cada servidor: arriben, fallen de seguida o queden penjades (el 17-09-2026, les de LibreWXR).
+const tiles: { arrive: Record<string, 'ok' | 'error' | 'hang'>; requested: string[] } = { arrive: {}, requested: [] };
+class FakeImage {
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    crossOrigin = '';
+    set src(url: string) {
+        tiles.requested.push(url);
+        const result = tiles.arrive[new URL(url).origin] ?? 'ok';
+        if (result !== 'hang') setTimeout(() => (result === 'ok' ? this.onload : this.onerror)?.(), 0);
+    }
+}
+
 let lwResponse: unknown;
 beforeEach(() => {
+    tiles.arrive = {};
+    tiles.requested = [];
+    vi.stubGlobal('Image', FakeImage);
     change.byHost = {};
     change.calls = 0;
     lwResponse = LW;
@@ -163,5 +179,104 @@ describe('useRadarSources', () => {
         const second = await sources(-33.9, 151.2);
         await waitFor(() => expect(second.result.current.mapData?.host).toBe(LW_HOST));
         expect(change.calls).toBe(calls);
+    });
+});
+
+describe('areLibreWxrTilesDown', () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    const check = async () => {
+        const result = areLibreWxrTilesDown(LW, RV, 41.39, 2.17);
+        await vi.advanceTimersByTimeAsync(TILES_RECHECK_MS + 6000);
+        return result;
+    };
+
+    it('només si les de LibreWXR no arriben (error o penjades) i les de RainViewer sí', async () => {
+        tiles.arrive = { [LW_HOST]: 'hang' };
+        expect(await check()).toBe(true);
+        tiles.arrive = { [LW_HOST]: 'error' };
+        expect(await check()).toBe(true);
+        tiles.arrive = {};
+        expect(await check()).toBe(false);
+    });
+
+    it('si no arriba cap de les dues, la connexió és la que falla: no se sap', async () => {
+        tiles.arrive = { [LW_HOST]: 'hang', [RV_HOST]: 'error' };
+        expect(await check()).toBeNull();
+    });
+
+    it('mira la imatge més nova, la que ensenya el mapa en obrir-se', async () => {
+        await check();
+        expect(tiles.requested).toHaveLength(2);
+        expect(tiles.requested[0]).toContain(`${LW_HOST}/v2/radar/lw11/512/5/`);
+        expect(tiles.requested[1]).toContain(`${RV_HOST}/v2/radar/rv11/512/5/`);
+    });
+});
+
+// 2026-09-17: LibreWXR publicava la llista d'hores però cap imatge no arribava, i el mapa quedava sense pluja.
+describe('useRadarSources, amb les imatges de LibreWXR que no arriben', () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    // Un manifest nou (10 minuts després): es torna a mirar.
+    const later = (steps: number) => ({
+        ...LW, radar: { ...LW.radar, past: LW.radar.past.map((f, i) => ({ time: f.time + steps * 600, path: `/v2/radar/lw${i + steps}` })) }
+    });
+
+    it('la pluja passa a RainViewer, els avisos no llegeixen res, i torna a LibreWXR quan tornen a arribar', async () => {
+        change.byHost = { [RV_HOST]: MEASURED.seattle.rv };
+        tiles.arrive = { [LW_HOST]: 'hang' };
+        const { result } = await sources(60, 25);
+        await wait(0);
+        // Fins al segon intent, LibreWXR: una connexió fluixa no ha de canviar la font.
+        expect(result.current.loading).toBe(false);
+        expect(result.current.mapData?.host).toBe(LW_HOST);
+
+        await wait(TILES_RECHECK_MS + 6000);
+        expect(result.current.mapData?.host).toBe(RV_HOST);
+        expect(result.current.samplingData).toBeNull();
+        expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('LibreWXR no arriben'));
+
+        // Amb dades noves i encara sense imatges, es queda a RainViewer mentre es torna a mirar.
+        lwResponse = later(1);
+        await act(async () => { await result.current.fetchRadarData(true); });
+        await wait(0);
+        expect(result.current.mapData?.host).toBe(RV_HOST);
+        await wait(TILES_RECHECK_MS + 6000);
+        expect(result.current.mapData?.host).toBe(RV_HOST);
+
+        // Un mapa que s'obre llavors en un altre lloc no espera el segon intent.
+        const other = await sources(-10, -50);
+        await wait(0);
+        expect(other.result.current.mapData?.host).toBe(RV_HOST);
+        await wait(TILES_RECHECK_MS + 6000);
+
+        change.byHost = { [LW_HOST]: MEASURED.seattle.lw, [RV_HOST]: MEASURED.seattle.rv };
+        lwResponse = later(2);
+        await act(async () => { await result.current.fetchRadarData(true); });
+        await wait(0);
+        expect(result.current.mapData?.host).toBe(LW_HOST);
+        expect(result.current.samplingData?.host).toBe(LW_HOST);
+    });
+
+    it('amb una connexió fluixa (les de LibreWXR arriben al segon intent), es queda a LibreWXR', async () => {
+        change.byHost = { [RV_HOST]: MEASURED.seattle.rv };
+        const { result } = await sources(35, 139);
+        await wait(TILES_RECHECK_MS + 6000);
+        expect(result.current.mapData?.host).toBe(LW_HOST);
+        expect(result.current.samplingData?.host).toBe(LW_HOST);
+    });
+
+    it('sense connexió (no arriba cap imatge), no canvia de font', async () => {
+        tiles.arrive = { [LW_HOST]: 'hang', [RV_HOST]: 'hang' };
+        const { result } = await sources(35, -100);
+        await wait(TILES_RECHECK_MS + 6000);
+        expect(result.current.mapData?.host).toBe(LW_HOST);
     });
 });

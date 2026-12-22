@@ -33,7 +33,7 @@ const RAIN_LEGEND_COLORS = [
   '#00efe7', '#009cf7', '#0000f7', '#00ff00', '#03b703', '#087305', '#ffff00',
   '#ecce00', '#fe9300', '#ff0000', '#bd0000', '#d70065', '#fe00fe'
 ];
-// RainViewer (si LibreWXR no respon o és encallat, vegeu useRadarSources) no
+// RainViewer (si LibreWXR no respon, no envia imatges o és encallat, vegeu useRadarSources) no
 // fa cas de l'esquema i pinta sempre la seva paleta "Universal Blue": els
 // mateixos passos de 5 a 65 dBZ de la seva taula (comprovats sobre tessel·les
 // reals el 2026-11-12: la plugim beix de 10 dBZ i els blaus de 15 i 24 dBZ).

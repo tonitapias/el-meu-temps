@@ -119,7 +119,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   // L'idioma de l'app (usePreferences().lang, vegeu src/i18n.ts).
   const { t, lang } = useTranslation();
 
-  // Una sola font de radar: LibreWXR, o RainViewer si LibreWXR no respon o hi és encallat (useRadarSources).
+  // Una sola font de radar: LibreWXR, o RainViewer si LibreWXR no respon, no envia imatges o hi és encallat (useRadarSources).
   const { loading, error, mapData: radarData, fetchRadarData } = useRadarSources(lat, lon);
 
   const BASE_LAYERS: Record<BaseLayerType, BaseLayerConfig> = useMemo(() => ({

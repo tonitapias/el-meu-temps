@@ -2,7 +2,9 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import * as z from 'zod/mini';
 import { RainViewerResponseSchema } from '../utils/radarPhysics';
 import { fetchWithTimeout } from '../utils/networkUtils';
-import { isLibreWxrStuck, lonLatToTile, measureFrameChange, STUCK_CHECK_ZOOM } from '../utils/radarSampling';
+import {
+  areLibreWxrTilesDown, isLibreWxrStuck, lonLatToTile, measureFrameChange, STUCK_CHECK_ZOOM
+} from '../utils/radarSampling';
 
 type RadarData = z.infer<typeof RainViewerResponseSchema>;
 
@@ -40,7 +42,7 @@ export function manifestFreshUntil(data: RadarSources, fetchedAt: number): numbe
 // esperar el seu temps d'espera per demanar RainViewer), però el mapa en
 // dibuixa UN de sol (vegeu useRadarSources): LibreWXR, que arriba a més llocs
 // del món (Àfrica, Rússia, el Canadà, els oceans), i RainViewer només si
-// LibreWXR no ha donat dades o hi és encallat al lloc.
+// LibreWXR no ha donat dades, les seves imatges no arriben o hi és encallat al lloc.
 //
 // CORRECCIÓ (2026-11-12, "l'animació es veu sobreposada"): abans RainViewer
 // anava com a capa "prioritària" per sobre de LibreWXR a cada fotograma.
@@ -150,21 +152,40 @@ export function useRadarData() {
 
 // Una sola comprovació per lloc i parella de línies temporals, compartida pel
 // mapa i els dos avisos (el tauler la fa en carregar i el mapa la troba feta).
-const stuckChecks = new Map<string, Promise<boolean>>();
-const MAX_STUCK_CHECKS = 8;
+interface LibreWxrCheck {
+  /** És encallat al lloc? null: les seves imatges no s'han pogut llegir (llavors ho diu `tilesDown`). */
+  stuck: Promise<boolean | null>;
+  /** Les seves imatges no arriben i les de RainViewer sí? null: no se sap. */
+  tilesDown: Promise<boolean | null>;
+}
+const libreWxrChecks = new Map<string, LibreWxrCheck>();
+const MAX_CHECKS = 8;
+// L'última vegada que es va mirar, les imatges de LibreWXR no arribaven. Si continuen sense arribar, el mapa que s'obre
+// ara posa RainViewer de seguida, sense esperar el segon intent.
+let tilesWereDown = false;
 const frameSpan = (d: RadarData | null) => {
   const past = d?.radar?.past;
   return past?.length ? `${past[0].time}-${past[past.length - 1].time}` : '-';
 };
 
-function checkLibreWxrStuck(key: string, lw: RadarData, rv: RadarData | null, lat: number, lon: number): Promise<boolean> {
-  let check = stuckChecks.get(key);
+function checkLibreWxr(key: string, lw: RadarData, rv: RadarData | null, lat: number, lon: number): LibreWxrCheck {
+  let check = libreWxrChecks.get(key);
   if (!check) {
-    check = Promise.all([measureFrameChange(lw, lat, lon), rv ? measureFrameChange(rv, lat, lon) : null])
-      .then(([lwChange, rvChange]) => isLibreWxrStuck(lwChange, rvChange))
+    const stuck = Promise.all([measureFrameChange(lw, lat, lon), rv ? measureFrameChange(rv, lat, lon) : null])
+      .then(([lwChange, rvChange]) => (lwChange ? isLibreWxrStuck(lwChange, rvChange) : null))
       .catch(() => false);
-    stuckChecks.set(key, check);
-    if (stuckChecks.size > MAX_STUCK_CHECKS) stuckChecks.delete(stuckChecks.keys().next().value as string);
+    const tilesDown = stuck
+      .then((result) => (result !== null ? false : rv ? areLibreWxrTilesDown(lw, rv, lat, lon) : null))
+      .catch(() => null)
+      .then((down) => {
+        // Al registre d'incidències (panell de depuració).
+        if (down && !tilesWereDown) console.warn('[Radar] Les imatges de LibreWXR no arriben: la pluja és de RainViewer.');
+        if (down !== null) tilesWereDown = down;
+        return down;
+      });
+    check = { stuck, tilesDown };
+    libreWxrChecks.set(key, check);
+    if (libreWxrChecks.size > MAX_CHECKS) libreWxrChecks.delete(libreWxrChecks.keys().next().value as string);
   }
   return check;
 }
@@ -172,9 +193,10 @@ function checkLibreWxrStuck(key: string, lw: RadarData, rv: RadarData | null, la
 /**
  * Quina font fa servir cada consumidor al lloc (lat, lon):
  * - `mapData`: l'única que dibuixa el mapa. LibreWXR; RainViewer si LibreWXR
- *   no ha donat dades o hi és encallat (radarSampling.isLibreWxrStuck).
+ *   no ha donat dades, les seves imatges no arriben (areLibreWxrTilesDown) o
+ *   hi és encallat (isLibreWxrStuck).
  * - `samplingData`: la que poden llegir els avisos. Només LibreWXR, i cap si
- *   és encallat (llegirien pluja antiga).
+ *   és encallat (llegirien pluja antiga) o sense imatges.
  * Mentre no s'ha fet la primera comprovació, totes dues són null; després,
  * en arribar dades noves, es manté la decisió anterior fins que hi ha la nova
  * (sense parpelleig del mapa ni dels avisos).
@@ -186,24 +208,35 @@ export function useRadarSources(lat?: number, lon?: number) {
   const key = librewxrData?.radar?.past?.length && tile
     ? `${tile.x}/${tile.y}|${frameSpan(librewxrData)}|${frameSpan(rainviewerData)}`
     : null;
-  const [checked, setChecked] = useState<{ key: string; stuck: boolean } | null>(null);
+  // LibreWXR no es pot fer servir al lloc: encallat o sense imatges. null: encara no s'ha mirat.
+  const [unusable, setUnusable] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!key || !librewxrData || lat === undefined || lon === undefined) return;
     let cancelled = false;
-    checkLibreWxrStuck(key, librewxrData, rainviewerData, lat, lon).then((stuck) => {
-      if (!cancelled) setChecked({ key, stuck });
+    const check = checkLibreWxr(key, librewxrData, rainviewerData, lat, lon);
+    void check.stuck.then(async (stuck) => {
+      if (cancelled) return;
+      if (stuck !== null) {
+        setUnusable(stuck);
+        return;
+      }
+      // Les imatges no han arribat: fins al segon intent, com estava (el mapa que s'acaba d'obrir, LibreWXR).
+      setUnusable((previous) => previous ?? tilesWereDown);
+      const down = await check.tilesDown;
+      if (!cancelled && down !== null) setUnusable(down);
     });
     return () => { cancelled = true; };
   }, [key, librewxrData, rainviewerData, lat, lon]);
 
-  const firstCheckPending = key !== null && checked === null;
-  const stuck = key !== null && !!checked?.stuck && !!rainviewerData?.radar?.past?.length;
+  const firstCheckPending = key !== null && unusable === null;
+  const avoidLibreWxr = key !== null && unusable === true;
+  const onRainViewer = avoidLibreWxr && !!rainviewerData?.radar?.past?.length;
   return {
     loading: loading || firstCheckPending,
     error,
     fetchRadarData,
-    mapData: firstCheckPending ? null : stuck ? rainviewerData : radarData,
-    samplingData: firstCheckPending || (key !== null && !!checked?.stuck) ? null : librewxrData,
+    mapData: firstCheckPending ? null : onRainViewer ? rainviewerData : radarData,
+    samplingData: firstCheckPending || avoidLibreWxr ? null : librewxrData,
   };
 }
