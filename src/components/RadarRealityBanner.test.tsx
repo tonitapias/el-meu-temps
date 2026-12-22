@@ -29,14 +29,14 @@ describe('RadarRealityBanner', () => {
     it("la previsió l'esperava més tard: s'ha avançat, amb l'hora (la 01:00) i sense parlar de ruixats", () => {
         render(<RadarRealityBanner lat={41.95} lon={2.02} modelMmPerHourNow={0} forecastHours={RAIN_AT_1} lang="ca" />);
         expect(screen.getByText("La pluja s'ha avançat")).toBeTruthy();
-        expect(screen.getByText("Segons el radar, aquí ja plou de manera moderada. La previsió no l'esperava fins cap a la 01:00.")).toBeTruthy();
+        expect(screen.getByText("Segons el radar, aquí ja plou amb intensitat de feble a moderada. La previsió no l'esperava fins cap a la 01:00.")).toBeTruthy();
     });
 
     it("amb una hora que no és la 1: 'les'", () => {
         const at3 = RAIN_AT_1.map((h) => ({ ...h, precip: h.time.endsWith('T02:00') ? 6 : 0 }));
         status.value = radar(11.5, 1);
         render(<RadarRealityBanner modelMmPerHourNow={0} forecastHours={at3} lang="ca" />);
-        expect(screen.getByText("Segons el radar, aquí ja plou amb força. La previsió no l'esperava fins cap a les 02:00.")).toBeTruthy();
+        expect(screen.getByText("Segons el radar, aquí ja plou amb intensitat de moderada a forta. La previsió no l'esperava fins cap a les 02:00.")).toBeTruthy();
     });
 
     it('sense pluja prevista: no prevista, i si és aïllada, un ruixat local', () => {
@@ -62,22 +62,38 @@ describe('RadarRealityBanner', () => {
 
     it('els altres idiomes', () => {
         const { rerender } = render(<RadarRealityBanner modelMmPerHourNow={0} forecastHours={RAIN_AT_1} lang="es" />);
-        expect(screen.getByText('Según el radar, aquí ya llueve de forma moderada. La previsión no la esperaba hasta cerca de la 01:00.')).toBeTruthy();
+        expect(screen.getByText('Según el radar, aquí ya llueve con intensidad de débil a moderada. La previsión no la esperaba hasta cerca de la 01:00.')).toBeTruthy();
         rerender(<RadarRealityBanner modelMmPerHourNow={0} forecastHours={RAIN_AT_1} lang="en" />);
-        expect(screen.getByText("According to radar, moderate rain is already falling here. The forecast didn't expect it until around 01:00.")).toBeTruthy();
+        expect(screen.getByText("According to radar, light to moderate rain is already falling here. The forecast didn't expect it until around 01:00.")).toBeTruthy();
         rerender(<RadarRealityBanner modelMmPerHourNow={0} forecastHours={DRY} lang="fr" />);
         expect(screen.getByText('Pluie non prévue')).toBeTruthy();
-        expect(screen.getByText("Selon le radar, il pleut modérément ici, mais la prévision n'en attendait pas dans les prochaines heures. La pluie couvre une large zone alentour.")).toBeTruthy();
+        expect(screen.getByText("Selon le radar, il pleut faiblement à modérément ici, mais la prévision n'en attendait pas dans les prochaines heures. La pluie couvre une large zone alentour.")).toBeTruthy();
+    });
+
+    // Contra pluviòmetres, quan el radar passa de 4 mm/h en cauen més de 4 l'11 % de les vegades a Europa (radarReality.ts).
+    it("per sobre de 4 mm/h no assegura que sigui forta: diu de moderada a forta, en els quatre idiomes", () => {
+        status.value = radar(11.5, 0.45);
+        const expected = {
+            ca: "Segons el radar, aquí plou amb intensitat de moderada a forta, però la previsió no n'esperava en les properes hores.",
+            es: 'Según el radar, aquí llueve con intensidad de moderada a fuerte, aunque la previsión no esperaba lluvia en las próximas horas.',
+            en: 'According to radar, moderate to heavy rain is falling here, but the forecast expected none in the next few hours.',
+            fr: "Selon le radar, il pleut modérément à fortement ici, mais la prévision n'en attendait pas dans les prochaines heures."
+        } as const;
+        for (const lang of ['ca', 'es', 'en', 'fr'] as const) {
+            const { unmount } = render(<RadarRealityBanner modelMmPerHourNow={0} forecastHours={DRY} lang={lang} />);
+            expect(screen.getByText(expected[lang])).toBeTruthy();
+            unmount();
+        }
     });
 
     // Pica d'Estats, 23/11/2026: a -8 °C i nevant, els avisos del radar parlaven de pluja.
     it('si el que cau és neu, parla de neu', () => {
         const { rerender } = render(<RadarRealityBanner modelMmPerHourNow={0} forecastHours={RAIN_AT_1} lang="ca" kind="snow" />);
         expect(screen.getByText("La neu s'ha avançat")).toBeTruthy();
-        expect(screen.getByText("Segons el radar, aquí ja neva de manera moderada. La previsió no l'esperava fins cap a la 01:00.")).toBeTruthy();
+        expect(screen.getByText("Segons el radar, aquí ja neva amb intensitat de feble a moderada. La previsió no l'esperava fins cap a la 01:00.")).toBeTruthy();
         rerender(<RadarRealityBanner modelMmPerHourNow={0} forecastHours={DRY} lang="ca" kind="snow" />);
         expect(screen.getByText('Neu no prevista')).toBeTruthy();
-        expect(screen.getByText("Segons el radar, aquí neva de manera moderada, però la previsió no n'esperava en les properes hores. La neu cobreix una zona àmplia al voltant.")).toBeTruthy();
+        expect(screen.getByText("Segons el radar, aquí neva amb intensitat de feble a moderada, però la previsió no n'esperava en les properes hores. La neu cobreix una zona àmplia al voltant.")).toBeTruthy();
         expect(screen.queryByText(/pluja/i)).toBeNull();
     });
 

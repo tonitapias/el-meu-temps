@@ -197,11 +197,11 @@ describe('CurrentWeather Component', () => {
   });
 
   describe('el radar veu precipitació que la previsió no té (radarCode)', () => {
-    const renderWith = (radarCode: number | null) => {
-      mockedUsePreferences.mockReturnValue(createMockPrefs('C', 'ca'));
+    const renderWith = (radarCode: number | null, lang: Language = 'ca', effectiveCode = 1) => {
+      mockedUsePreferences.mockReturnValue(createMockPrefs('C', lang));
       iconCodes.length = 0;
       return render(
-        <CurrentWeather data={mockData} effectiveCode={1} radarCode={radarCode} unit="C" lang="ca" isFavorite={false}
+        <CurrentWeather data={mockData} effectiveCode={effectiveCode} radarCode={radarCode} unit="C" lang={lang} isFavorite={false}
           onToggleFavorite={() => {}} onShowRadar={() => {}} aqiData={null} />
       );
     };
@@ -212,6 +212,31 @@ describe('CurrentWeather Component', () => {
       const mark = screen.getByTitle('Ho diu el radar: la previsió no hi posa precipitació ara.');
       expect(mark).toHaveTextContent('· radar');
       expect(mark.parentElement).toHaveTextContent(/^Pluja feble · radar$/);
+    });
+
+    // El radar sol no distingeix prou la pluja moderada de la forta (vegeu utils/radarReality.ts): l'etiqueta en diu un marge.
+    it('a partir de la moderada, l\'etiqueta és un marge; la icona, la del graó del radar', () => {
+      for (const [code, label] of [[63, 'Pluja de feble a moderada'], [65, 'Pluja de moderada a forta'], [73, 'Nevada de feble a moderada'],
+        [75, 'Nevada de moderada a forta'], [81, 'Ruixats de febles a moderats'], [82, 'Ruixats de moderats a forts'],
+        [68, 'Aiguaneu feble'], [69, 'Aiguaneu'], [71, 'Nevada feble'], [80, 'Ruixats febles']] as const) {
+        const { unmount } = renderWith(code);
+        expect(iconCodes[iconCodes.length - 1]).toBe(code);
+        expect(screen.getByTitle(/^Ho diu el radar/).parentElement?.textContent).toBe(`${label} · radar`);
+        unmount();
+      }
+    });
+
+    it('el marge, en els altres idiomes', () => {
+      for (const [lang, label] of [['es', 'lluvia de moderada a fuerte'], ['en', 'moderate to heavy rain'], ['fr', 'pluie modérée à forte']] as const) {
+        const { unmount } = renderWith(65, lang);
+        expect(screen.getByText(label, { exact: false }).textContent).toBe(`${label} · radar`);
+        unmount();
+      }
+    });
+
+    it('si la pluja forta la diu la previsió, continua sent forta', () => {
+      renderWith(null, 'ca', 65);
+      expect(screen.getByText('Pluja forta')).toBeInTheDocument();
     });
 
     it('sense, les de la previsió i sense marca', () => {

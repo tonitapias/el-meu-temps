@@ -40,6 +40,7 @@ interface LocalUIText {
     unforecastTitle: string;
     /** {intensity} */
     unforecastDesc: string;
+    /** Un marge a partir de la moderada, com l'etiqueta de la targeta (radarWmo): vegeu radarRainIntensity. */
     intensity: Record<RadarRainIntensity, string>;
     extent: Record<RainExtent, string>;
 }
@@ -53,7 +54,7 @@ const LOCAL_UI_TEXTS: Record<Language, LocalUIText> = {
         until: (h) => `fins cap a ${h.startsWith('01:') ? 'la' : 'les'} ${h}`,
         unforecastTitle: 'Pluja no prevista',
         unforecastDesc: "Segons el radar, aquí plou {intensity}, però la previsió no n'esperava en les properes hores.",
-        intensity: { light: 'de manera feble', moderate: 'de manera moderada', heavy: 'amb força' },
+        intensity: { light: 'de manera feble', moderate: 'amb intensitat de feble a moderada', heavy: 'amb intensitat de moderada a forta' },
         extent: {
             local: ' Sembla un ruixat local i podria durar poc.',
             wide: ' La pluja cobreix una zona àmplia al voltant.'
@@ -65,7 +66,7 @@ const LOCAL_UI_TEXTS: Record<Language, LocalUIText> = {
         until: (h) => `hasta cerca de ${h.startsWith('01:') ? 'la' : 'las'} ${h}`,
         unforecastTitle: 'Lluvia no prevista',
         unforecastDesc: 'Según el radar, aquí llueve {intensity}, aunque la previsión no esperaba lluvia en las próximas horas.',
-        intensity: { light: 'de forma débil', moderate: 'de forma moderada', heavy: 'con fuerza' },
+        intensity: { light: 'de forma débil', moderate: 'con intensidad de débil a moderada', heavy: 'con intensidad de moderada a fuerte' },
         extent: {
             local: ' Parece un chubasco local y podría durar poco.',
             wide: ' La lluvia cubre una zona amplia alrededor.'
@@ -77,7 +78,7 @@ const LOCAL_UI_TEXTS: Record<Language, LocalUIText> = {
         until: (h) => `until around ${h}`,
         unforecastTitle: 'Rain not in the forecast',
         unforecastDesc: 'According to radar, {intensity} rain is falling here, but the forecast expected none in the next few hours.',
-        intensity: { light: 'light', moderate: 'moderate', heavy: 'heavy' },
+        intensity: { light: 'light', moderate: 'light to moderate', heavy: 'moderate to heavy' },
         extent: {
             local: ' It looks like a local shower and may not last long.',
             wide: ' The rain covers a wide area around.'
@@ -89,7 +90,7 @@ const LOCAL_UI_TEXTS: Record<Language, LocalUIText> = {
         until: (h) => `que vers ${h}`,
         unforecastTitle: 'Pluie non prévue',
         unforecastDesc: "Selon le radar, il pleut {intensity} ici, mais la prévision n'en attendait pas dans les prochaines heures.",
-        intensity: { light: 'faiblement', moderate: 'modérément', heavy: 'fortement' },
+        intensity: { light: 'faiblement', moderate: 'faiblement à modérément', heavy: 'modérément à fortement' },
         extent: {
             local: ' Cela ressemble à une averse locale, qui pourrait être brève.',
             wide: ' La pluie couvre une large zone alentour.'
