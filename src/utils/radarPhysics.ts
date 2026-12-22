@@ -93,6 +93,13 @@ export interface GeoFeatureCollection {
 // --- CONSTANTS NOVES (3D Terrain & Z-Layers) ---
 // Polígons de països de Mapbox: el seu contorn és la costa i les fronteres.
 export const MAPBOX_COUNTRIES_URL = 'mapbox://mapbox.country-boundaries-v1';
+// Els països amb fronteres discutides hi surten repetits, un cop per punt de vista. `worldview` és «all» o una llista
+// («AR,IN,MA,RS,RU,TR,US»). Fins al 22-12-2026 es comparava amb «US» sol, i faltava el contorn de 25 països: el Japó, la
+// Xina, l'Índia, Corea del Sud, Rússia, Turquia, Grècia, l'Argentina, el Marroc...
+export const COUNTRY_OUTLINE_FILTER = ['all',
+  ['==', ['get', 'disputed'], 'false'],
+  ['any', ['==', ['get', 'worldview'], 'all'], ['in', 'US', ['get', 'worldview']]]
+];
 export const MAPBOX_DEM_URL = 'mapbox://mapbox.mapbox-terrain-dem-v1';
 
 export const Z_LAYERS = {
@@ -103,8 +110,8 @@ export const Z_LAYERS = {
   // (n'hi ha una de nova cada hora) mai tapa la del satèl·lit triat.
   PIS_3B_HD_CLOUDS: 'z-index-hd-clouds',
   PIS_4_FILTER: 'layer-night',
-  // Línies de costa i de fronteres que acompanyen les Masses d'aire (imatge
-  // opaca: sense elles no se sap on cau cada cosa). Les capes d'Airmass
+  // Línies de costa i de fronteres que acompanyen les imatges que tapen el
+  // mapa (showsCountryOutlines). Les capes d'Airmass
   // s'insereixen just sota aquesta, de manera que les línies sempre queden per
   // sobre de la imatge i per sota del radar.
   PIS_4B_OUTLINES: 'layer-outlines',
@@ -175,6 +182,16 @@ export const getCloudSource = (o: Overlays): CloudSource =>
       : o.hdHimawari ? 'himawari'
         : o.satIR ? 'global'
           : 'none';
+
+/**
+ * Les imatges que tapen el mapa porten les línies de costa i de fronteres: sense, no se sap on cau cada cosa. Són les
+ * Masses d'aire i l'infraroig de GOES i d'Himawari, que NASA GIBS pinta de grisos opacs i colors vius. A través de
+ * l'infraroig de Meteosat el mapa ja es veu, i el GeoColor és una foto de la Terra.
+ */
+export const showsCountryOutlines = (o: Overlays): boolean => {
+  const source = getCloudSource(o);
+  return source === 'airmass' || source === 'himawari' || (source === 'goes' && !o.hdColour);
+};
 
 /**
  * Les capes que es dibuixen quan els «Núvols» no surten de l'IR global, sinó d'un satèl·lit HD (useCloudSatellite).

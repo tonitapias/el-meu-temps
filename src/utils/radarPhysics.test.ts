@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { computeAirmassSlot, airmassSourceForPoint, AirmassLatestSchema, HD_VARIANTS, computeMeteosatSlot, computeGibsSlot, computeLightningSlots, computeAmericasLightningSlots, GibsTimelineSchema, HdTimelineSchema, HD_BOUNDS, LightningLatestSchema, getNasaFiresWmsUrl, hdAgencyForPoint, getCloudSource, radarOpeningZoom, tempLevelOf, pressureTempMaxZoom, hasUpperTemperature, withCloudSatellite, globalCloudTilePath, isMeteosatOnlyView } from './radarPhysics';
+// @ts-expect-error — mòdul intern de mapbox-gl sense declaració de tipus per a aquesta ruta
+import { featureFilter } from 'mapbox-gl/dist/style-spec/index.es.js';
+import { computeAirmassSlot, airmassSourceForPoint, AirmassLatestSchema, HD_VARIANTS, computeMeteosatSlot, computeGibsSlot, computeLightningSlots, computeAmericasLightningSlots, GibsTimelineSchema, HdTimelineSchema, HD_BOUNDS, LightningLatestSchema, getNasaFiresWmsUrl, hdAgencyForPoint, getCloudSource, radarOpeningZoom, tempLevelOf, pressureTempMaxZoom, hasUpperTemperature, withCloudSatellite, globalCloudTilePath, isMeteosatOnlyView, COUNTRY_OUTLINE_FILTER } from './radarPhysics';
 
 // Franges de la capa HD: Meteosat amb hores pròpies (MTG cada 10 min, MSG de
 // reserva cada 15) i GOES/Himawari amb les franges de GIBS (cada 10 min).
@@ -237,6 +239,26 @@ describe('getCloudSource', () => {
 
 // Aire fred en alçada (Airmass): MSG cada 15 min a la seva zona i el mosaic
 // global cada 3 h a la resta i de reserva.
+// Els valors de `worldview`, de les tessel·les reals de country-boundaries (22-12-2026).
+describe('COUNTRY_OUTLINE_FILTER', () => {
+  const { filter } = featureFilter(COUNTRY_OUTLINE_FILTER);
+  const passes = (disputed: string, worldview: string) => filter({ zoom: 4 }, { type: 3, properties: { disputed, worldview } });
+
+  it('hi surt cada país una vegada: els de «all» i els que són en una llista amb «US»', () => {
+    expect(passes('false', 'all')).toBe(true);
+    expect(passes('false', 'US')).toBe(true);
+    expect(passes('false', 'AR,IN,MA,RS,RU,TR,US')).toBe(true); // El Japó, amb la meitat del món.
+    expect(passes('false', 'AR,JP,MA,RS,RU,TR,US')).toBe(true); // La Xina i l'Índia.
+    expect(passes('false', 'JP')).toBe(false); // El Japó, vist pel Japó.
+    expect(passes('false', 'CN,JP')).toBe(false);
+  });
+
+  it('les zones en disputa no hi surten', () => {
+    expect(passes('true', 'all')).toBe(false);
+    expect(passes('true', 'AR,JP,MA,RS,RU,TR,US')).toBe(false);
+  });
+});
+
 describe('withCloudSatellite', () => {
   const base = { precip: true, satIR: false, hdGoes: false, hdMeteosat: false, hdHimawari: false, night: true, labels: false, nasaReal: false, nasaFires: false, terrain3D: false, lightning: true, hdColour: true, airmass: false, airmassSurface: false, temperatureUpper: false, temperatureMid: false, isobars: false, isobarsUpper: false };
   it('canvia els núvols globals pel satèl·lit HD del lloc, en infraroig, i no toca res més', () => {

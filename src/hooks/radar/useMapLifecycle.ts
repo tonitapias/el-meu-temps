@@ -13,6 +13,8 @@ import {
   NASA_REAL_FULL_OPACITY_ZOOM,
   Z_LAYERS,
   MAPBOX_COUNTRIES_URL,
+  COUNTRY_OUTLINE_FILTER,
+  showsCountryOutlines,
   radarOpeningZoom
 } from '../../utils/radarPhysics';
 import {
@@ -330,7 +332,7 @@ export function useMapLifecycle({
         });
 
         // Costa i fronteres de països, fines i translúcides: només amb les
-        // Masses d'aire, que són una imatge opaca. Són el contorn dels
+        // imatges que tapen el mapa (showsCountryOutlines). Són el contorn dels
         // polígons de països de Mapbox (country-boundaries): dona la costa i
         // les fronteres en una sola capa. El contorn dels polígons d'aigua de
         // Streets hi afegia tots els rius i llacs de l'interior. Amagada no
@@ -341,11 +343,8 @@ export function useMapLifecycle({
           type: 'line',
           source: 'outline-src',
           'source-layer': 'country_boundaries',
-          filter: ['all',
-            ['==', ['get', 'disputed'], 'false'],
-            ['match', ['get', 'worldview'], ['all', 'US'], true, false]
-          ],
-          layout: { visibility: overlaysRef.current.airmass ? 'visible' : 'none', 'line-join': 'round' },
+          filter: COUNTRY_OUTLINE_FILTER as mapboxgl.FilterSpecification,
+          layout: { visibility: showsCountryOutlines(overlaysRef.current) ? 'visible' : 'none', 'line-join': 'round' },
           paint: {
             'line-color': 'rgba(255,255,255,0.55)',
             'line-width': ['interpolate', ['linear'], ['zoom'], 2, 0.5, 6, 0.9, 10, 1.2]
@@ -514,7 +513,7 @@ export function useMapLifecycle({
       }
 
       if (map.getLayer(Z_LAYERS.PIS_4B_OUTLINES)) {
-        map.setLayoutProperty(Z_LAYERS.PIS_4B_OUTLINES, 'visibility', currentOverlays.airmass ? 'visible' : 'none');
+        map.setLayoutProperty(Z_LAYERS.PIS_4B_OUTLINES, 'visibility', showsCountryOutlines(currentOverlays) ? 'visible' : 'none');
       }
 
       if (map.getLayer(Z_LAYERS.PIS_6_UI)) {

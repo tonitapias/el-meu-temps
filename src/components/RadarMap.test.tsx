@@ -1236,6 +1236,29 @@ describe('RadarMap', () => {
     expect(map.errors).toEqual([]);
   }, 20000);
 
+  it('les línies de costa i fronteres surten amb l’infraroig d’Himawari i de GOES, no amb Meteosat ni amb el GeoColor', async () => {
+    const map = await mountRadar();
+    const outlines = () => layer(map, 'layer-outlines')?.layout.visibility;
+    await hd('Himawari');
+    expect(outlines()).toBe('visible');
+    const order = map.layers.map((l) => l.id);
+    const himawari = order.findIndex((id) => id.startsWith('hd-himawari-layer-'));
+    expect(himawari).toBeGreaterThan(-1);
+    expect(himawari).toBeLessThan(order.indexOf('layer-outlines'));
+
+    await hd('GOES');
+    await press('radio', 'Color');
+    expect(outlines()).toBe('none');
+    await press('radio', 'Infraroig');
+    expect(outlines()).toBe('visible');
+
+    await hd('Meteosat');
+    expect(outlines()).toBe('none');
+    await press('radio', 'Núvols');
+    expect(outlines()).toBe('none');
+    expect(map.errors).toEqual([]);
+  });
+
   it('GOES en color: GeoColor per sobre del filtre de nit fins al nivell 7; Himawari no té selector i va en IR', async () => {
     const map = await mountRadar();
     await hd('GOES');
@@ -1348,7 +1371,7 @@ describe('RadarMap — Aire fred en alçada (Airmass)', () => {
     expect(JSON.parse(window.localStorage.getItem('meteoai_radar_layers')!)).toMatchObject({ clouds: 'global' });
   });
 
-  it('les línies de costa i fronteres només surten amb les Masses d’aire, sobre la imatge i sota el radar', async () => {
+  it('les línies de costa i fronteres surten amb les Masses d’aire, sobre la imatge i sota el radar', async () => {
     const map = await mountRadar();
     expect(layer(map, 'layer-outlines')?.layout.visibility).toBe('none');
     expect((map.sources.get('outline-src') as { url: string }).url).toBe('mapbox://mapbox.country-boundaries-v1');
