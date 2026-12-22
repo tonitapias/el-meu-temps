@@ -140,7 +140,7 @@ async function discToJpeg(disc: Uint32Array): Promise<string> {
 async function loadCira(deadline: number): Promise<ReadyImage | null> {
   let slots: number[] | null = null;
   try {
-    const response = await fetchSatProxy('/hd/himawari/disc/latest', Math.min(GIBS_META_TIMEOUT_MS, deadline - Date.now()));
+    const response = await fetchSatProxy('/hd/himawari/disc/latest', Math.min(GIBS_META_TIMEOUT_MS, deadline - Date.now()), { cache: 'no-store' });
     if (response.ok) slots = parseCiraSlots(await response.json());
   } catch { /* sense la llista: l'infraroig */ }
 
@@ -176,7 +176,7 @@ async function loadHimawari(): Promise<ReadyImage> {
 async function loadGibs(eye: GibsEye, deadline: number = Date.now() + GIBS_TOTAL_BUDGET_MS): Promise<ReadyImage> {
   let slots = null;
   try {
-    const response = await fetchSatProxy(`/hd/${eye}/latest`, Math.min(GIBS_META_TIMEOUT_MS, deadline - Date.now()));
+    const response = await fetchSatProxy(`/hd/${eye}/latest`, Math.min(GIBS_META_TIMEOUT_MS, deadline - Date.now()), { cache: 'no-store' });
     if (response.ok) slots = parseGibsSlots(await response.json());
   } catch { /* sense la llista: hores calculades */ }
 

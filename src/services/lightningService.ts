@@ -317,7 +317,8 @@ async function analyseSlot(lat: number, lon: number, slot: number, source: Light
  */
 async function loadLatestSlot(source: LightningSource): Promise<number | null | undefined> {
     try {
-        const response = await fetchSatProxy(source === 'nowcoast' ? AMERICAS_LATEST_PATH : LATEST_PATH, LATEST_TIMEOUT_MS);
+        // Mai de la memòria cau del navegador: una llista vella donaria llamps de fa hores com si fossin d'ara.
+        const response = await fetchSatProxy(source === 'nowcoast' ? AMERICAS_LATEST_PATH : LATEST_PATH, LATEST_TIMEOUT_MS, { cache: 'no-store' });
         if (!response.ok) return undefined;
         const parsed = LightningLatestSchema.safeParse(await response.json());
         if (!parsed.success) return undefined;

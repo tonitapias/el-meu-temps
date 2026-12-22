@@ -222,6 +222,8 @@ describe('getLightningNearby', () => {
         vi.stubGlobal('fetch', fetchMock);
         expect(await getLightningNearby(41.4, 2.17)).toBeNull();
         expect(fetchMock).toHaveBeenCalledTimes(1);
+        // La llista, sempre de la xarxa: una còpia vella del navegador donaria llamps de fa hores com si fossin d'ara.
+        expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/lightning/latest'), expect.objectContaining({ cache: 'no-store' }));
     });
 
     it('hora calculada pel worker (sense caps): no es mira cap franja i no és "cap llamp"', async () => {
