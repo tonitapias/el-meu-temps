@@ -34,22 +34,27 @@ export type LightningTimelineState = SlotTimelineState<LightningLatest>;
 export type GibsTimelineState = SlotTimelineState<GibsTimeline>;
 export type AirmassTimelineState = SlotTimelineState<AirmassLatest>;
 
-// La resposta porta `Cache-Control: max-age=60`: obrir i tancar el radar en
-// menys d'un minut surt de la memòria cau HTTP del navegador. Rutes del worker
-// de satèl·lit, a l'adreça que respongui (vegeu services/satProxyBase.ts).
+// Rutes del worker de satèl·lit, a l'adreça que respongui (vegeu services/satProxyBase.ts). Es demanen sempre a la xarxa
+// (cache: 'no-store'; l'edge ja les desa 60 s): fins al 22-12-2026 Cloudflare hi posava 4 h de caducitat, i amb la còpia
+// vella del navegador els «Núvols» deixaven Meteosat i passaven a l'IR global.
 const HD_LATEST_PATH = '/hd/meteosat/latest';
 const LIGHTNING_LATEST_PATH = '/lightning/latest';
 const AMERICAS_LIGHTNING_LATEST_PATH = '/lightning/americas/latest';
 const AIRMASS_LATEST_PATH = '/airmass/latest';
 const FETCH_TIMEOUT_MS = 3000;
-const REFRESH_MS = 5 * 60 * 1000;
+export const REFRESH_MS = 5 * 60 * 1000;
+// Després d'una fallada no s'esperen els 5 min: 15 s, 30 s, 1 min... Llegir les caps d'EUMETSAT de nou pot passar dels 3 s
+// (3,2 s mesurats per workers.dev), i la resposta següent ja sol sortir de l'edge.
+export const RETRY_BASE_MS = 15 * 1000;
+// Una llista ja llegida val mentre les fallades no durin més d'això: en tornar a l'app, la xarxa del mòbil pot trigar.
+export const KEEP_ON_FAILURE_MS = 10 * 60 * 1000;
 
 type Loaded<T> = { ok: true; value: T } | { ok: false };
 
 async function loadLatest<T>(path: string, schema: z.ZodMiniType<T>): Promise<Loaded<T>> {
   let response: Response;
   try {
-    response = await fetchSatProxy(path, FETCH_TIMEOUT_MS);
+    response = await fetchSatProxy(path, FETCH_TIMEOUT_MS, { cache: 'no-store' });
   } catch (err: unknown) {
     // Sense resposta (xarxa o temps esgotat): amb el radar obert, potser les
     // capes ja creades han de passar a l'altra adreça. Es torna a triar ara,
@@ -74,6 +79,8 @@ async function loadLatest<T>(path: string, schema: z.ZodMiniType<T>): Promise<Lo
 
 function useSlotTimeline<T>(enabled: boolean, path: string, schema: z.ZodMiniType<T>) {
   const timelineRef = useRef<SlotTimelineState<T>>({ status: 'idle', timeline: null, nowSec: 0 });
+  // Quan es va llegir bé la llista per última vegada.
+  const loadedAtRef = useRef(0);
   const [version, setVersion] = useState(0);
   // La mateixa informació, per a qui decideix coses en renderitzar (useCloudSatellite).
   const [state, setState] = useState<SlotTimelineState<T>>({ status: 'idle', timeline: null, nowSec: 0 });
@@ -81,26 +88,35 @@ function useSlotTimeline<T>(enabled: boolean, path: string, schema: z.ZodMiniTyp
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
     if (timelineRef.current.status === 'idle') timelineRef.current = { ...timelineRef.current, status: 'pending' };
 
     const update = async () => {
       const loaded = await loadLatest(path, schema);
       if (cancelled) return;
+      const now = Date.now();
+      failures = loaded.ok ? 0 : failures + 1;
+      timer = setTimeout(() => { void update(); }, loaded.ok ? REFRESH_MS : Math.min(RETRY_BASE_MS * 2 ** (failures - 1), REFRESH_MS));
+      if (loaded.ok) loadedAtRef.current = now;
+
       const prev = timelineRef.current;
       // Sense canvis (mateixa resposta): no es torna a calcular res.
       if (loaded.ok && prev.status === 'ready' && JSON.stringify(prev.timeline) === JSON.stringify(loaded.value)) return;
+      if (!loaded.ok && prev.status === 'ready' && now - loadedAtRef.current < KEEP_ON_FAILURE_MS) return;
+      // Fallades seguides: l'hora calculada no es mou a cada intent, només cada 5 min.
+      if (!loaded.ok && prev.status === 'failed' && now - prev.nowSec * 1000 < REFRESH_MS) return;
       timelineRef.current = loaded.ok
-        ? { status: 'ready', timeline: loaded.value, nowSec: Math.floor(Date.now() / 1000) }
-        : { status: 'failed', timeline: null, nowSec: Math.floor(Date.now() / 1000) };
+        ? { status: 'ready', timeline: loaded.value, nowSec: Math.floor(now / 1000) }
+        : { status: 'failed', timeline: null, nowSec: Math.floor(now / 1000) };
       setState(timelineRef.current);
       setVersion((v) => v + 1);
     };
 
     void update();
-    const id = setInterval(() => { void update(); }, REFRESH_MS);
     return () => {
       cancelled = true;
-      clearInterval(id);
+      clearTimeout(timer);
     };
   }, [enabled, path, schema]);
 
