@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { changeLanguage } from '../../i18n';
 import { RadarLayerMenu, type RadarMenuView } from './RadarLayerMenu';
-import { getCloudSource, type BaseLayerConfig, type BaseLayerType, type CloudSource, type Overlays } from '../../utils/radarPhysics';
+import { getCloudSource, type BaseLayerConfig, type BaseLayerType, type CloudSource, type HdAgency, type Overlays } from '../../utils/radarPhysics';
 import { DEFAULT_OVERLAYS } from '../../utils/radarLayerPrefs';
 
 const BASE_LAYERS: Record<BaseLayerType, BaseLayerConfig> = {
@@ -17,7 +17,7 @@ const BASE_LAYERS: Record<BaseLayerType, BaseLayerConfig> = {
 
 // Estat com el de RadarMap: toggleOverlay inverteix una capa i setCloudSource escriu la imatge de fons.
 const state = {} as { overlays: Overlays; base: BaseLayerType };
-function Harness({ view, initial }: { view?: RadarMenuView; initial?: Partial<Overlays> }) {
+function Harness({ view, initial, cloudSatellite }: { view?: RadarMenuView; initial?: Partial<Overlays>; cloudSatellite?: HdAgency | null }) {
   const [overlays, setOverlays] = useState<Overlays>({ ...DEFAULT_OVERLAYS, ...initial });
   const [base, setBase] = useState<BaseLayerType>('sat_optic');
   const [open, setOpen] = useState(true);
@@ -42,6 +42,7 @@ function Harness({ view, initial }: { view?: RadarMenuView; initial?: Partial<Ov
       setCloudSource={setCloudSource}
       homeHdAgency="meteosat"
       airmassSource="msg"
+      cloudSatellite={cloudSatellite}
       baseLayers={BASE_LAYERS}
       view={view}
     />
@@ -72,6 +73,13 @@ describe('RadarLayerMenu', () => {
 
     fireEvent.keyDown(map, { key: 'Home' });
     expect(weather.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it("«Núvols» diu d'on surt la imatge que es veu: d'un satèl·lit, cada 10 minuts, o de l'IR global, cada hora", () => {
+    const { rerender } = render(<Harness cloudSatellite="meteosat" />);
+    expect(screen.getByText('Satèl·lit Meteosat en infraroig, una imatge cada 10 minuts')).toBeTruthy();
+    rerender(<Harness cloudSatellite={null} />);
+    expect(screen.getByText('Tot el món en infraroig, una imatge cada hora')).toBeTruthy();
   });
 
   it('les capes que se sumen són botons amb aria-pressed, el nom curt i la descripció a part', () => {

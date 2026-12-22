@@ -27,7 +27,8 @@ export const DEFAULT_OVERLAYS: Overlays = {
   nasaFires: false,
   terrain3D: false,
   lightning: true,
-  hdColour: false,
+  // En infraroig, a Europa i l'Àfrica «Núvols HD» seria la mateixa imatge que «Núvols» (useCloudSatellite).
+  hdColour: true,
   airmass: false,
   airmassSurface: false,
   temperatureUpper: false,
@@ -38,11 +39,12 @@ export const DEFAULT_OVERLAYS: Overlays = {
 
 type SavedBase = Exclude<BaseLayerType, 'black_marble'>;
 type CloudChoice = 'none' | 'global' | 'hd' | 'airmass';
+type HdMode = 'ir' | 'colour';
 
 interface SavedRadarLayers {
   base: SavedBase;
   clouds: CloudChoice;
-  hdColour: boolean;
+  hdMode: HdMode;
   // Masses d'aire «En superfície» (temperatura a 2 m) en lloc d'«En alçada».
   airmassSurface: boolean;
   // Temperatura en alçada (500 o 850 hPa) en lloc de la de 2 m.
@@ -61,7 +63,8 @@ interface SavedRadarLayers {
 
 const SAVED_BASES: readonly SavedBase[] = ['dark', 'light', 'relief', 'sat_optic'];
 const CLOUD_CHOICES: readonly CloudChoice[] = ['none', 'global', 'hd', 'airmass'];
-const FLAGS = ['hdColour', 'airmassSurface', 'temperatureUpper', 'temperatureMid', 'precip', 'lightning', 'night', 'labels', 'nasaFires', 'nasaReal', 'isobars', 'isobarsUpper'] as const;
+const HD_MODES: readonly HdMode[] = ['ir', 'colour'];
+const FLAGS = ['airmassSurface', 'temperatureUpper', 'temperatureMid', 'precip', 'lightning', 'night', 'labels', 'nasaFires', 'nasaReal', 'isobars', 'isobarsUpper'] as const;
 
 const readSaved = (): Partial<SavedRadarLayers> => {
   const raw = readStorage(RADAR_LAYERS_KEY);
@@ -81,6 +84,13 @@ const readSaved = (): Partial<SavedRadarLayers> => {
   FLAGS.forEach((flag) => {
     if (typeof obj[flag] === 'boolean') saved[flag] = obj[flag] as boolean;
   });
+  if (HD_MODES.includes(obj.hdMode as HdMode)) {
+    saved.hdMode = obj.hdMode as HdMode;
+  } else if (typeof obj.hdColour === 'boolean' && (obj.hdColour || saved.clouds === 'hd')) {
+    // Fins a la v3.87.0 es desava `hdColour`, que era false per a tothom encara que no hagués obert mai els «Núvols HD».
+    // Només es manté si és cert que els tenia així; si no, el mode per defecte.
+    saved.hdMode = obj.hdColour ? 'colour' : 'ir';
+  }
   return saved;
 };
 
@@ -90,6 +100,7 @@ export function loadRadarLayers(lat: number, lon: number): { base: BaseLayerType
   FLAGS.forEach((flag) => {
     if (saved[flag] !== undefined) overlays[flag] = saved[flag] as boolean;
   });
+  if (saved.hdMode) overlays.hdColour = saved.hdMode === 'colour';
   if (saved.clouds) {
     overlays.satIR = saved.clouds === 'global';
     overlays.airmass = saved.clouds === 'airmass';
@@ -109,7 +120,7 @@ export function saveRadarLayers(base: BaseLayerType, overlays: Overlays): void {
     // Amb la Terra de Nit activa es manté el mapa de fons que ja hi havia.
     base: base === 'black_marble' ? (readSaved().base ?? 'sat_optic') : base,
     clouds: source === 'none' || source === 'global' || source === 'airmass' ? source : 'hd',
-    hdColour: overlays.hdColour,
+    hdMode: overlays.hdColour ? 'colour' : 'ir',
     airmassSurface: overlays.airmassSurface,
     temperatureUpper: overlays.temperatureUpper,
     temperatureMid: overlays.temperatureMid,

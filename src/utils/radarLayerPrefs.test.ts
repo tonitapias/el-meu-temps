@@ -36,6 +36,30 @@ describe('radarLayerPrefs', () => {
     expect([nyc.satIR, nyc.hdMeteosat, nyc.hdGoes, nyc.hdHimawari]).toEqual([false, false, true, false]);
   });
 
+  it("«Núvols HD» s'obren en color, i es recorda si es tria l'infraroig", () => {
+    expect(loadRadarLayers(...BCN).overlays.hdColour).toBe(true);
+    saveRadarLayers('sat_optic', { ...DEFAULT_OVERLAYS, satIR: false, hdMeteosat: true, hdColour: false });
+    expect(loadRadarLayers(...BCN).overlays.hdColour).toBe(false);
+    // També si després es torna a «Núvols».
+    saveRadarLayers('sat_optic', { ...DEFAULT_OVERLAYS, hdColour: false });
+    expect(loadRadarLayers(...BCN).overlays.hdColour).toBe(false);
+    saveRadarLayers('sat_optic', { ...DEFAULT_OVERLAYS, hdColour: true });
+    expect(loadRadarLayers(...BCN).overlays.hdColour).toBe(true);
+  });
+
+  it("amb una preferència desada fins a la v3.87.0, l'infraroig només es manté si es feien servir els «Núvols HD»", () => {
+    const old = (saved: object) => {
+      window.localStorage.setItem(RADAR_LAYERS_KEY, JSON.stringify({ base: 'dark', ...saved }));
+      return loadRadarLayers(...BCN).overlays.hdColour;
+    };
+    expect(old({ clouds: 'hd', hdColour: false })).toBe(false);
+    expect(old({ clouds: 'hd', hdColour: true })).toBe(true);
+    // Es desava false encara que no s'haguessin obert mai.
+    expect(old({ clouds: 'global', hdColour: false })).toBe(true);
+    expect(old({ clouds: 'global', hdColour: true })).toBe(true);
+    expect(old({ clouds: 'hd' })).toBe(true);
+  });
+
   it("l'Aire fred (Airmass) es recorda com a font de núvols", () => {
     saveRadarLayers('sat_optic', { ...DEFAULT_OVERLAYS, satIR: false, airmass: true });
     expect(JSON.parse(window.localStorage.getItem(RADAR_LAYERS_KEY)!).clouds).toBe('airmass');

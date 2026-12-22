@@ -73,6 +73,8 @@ interface RadarLayerMenuProps {
   homeHdAgency: HdAgency;
   // Font d'Airmass d'on mira el mapa (airmassSourceForPoint del centre).
   airmassSource: AirmassSource;
+  // Satèl·lit d'on surten ara els «Núvols» (useCloudSatellite); null, l'IR global.
+  cloudSatellite?: HdAgency | null;
   baseLayers: Record<BaseLayerType, BaseLayerConfig>;
   // Quin mapa es veu: el radar o el mapa de vent. Per defecte, el radar.
   view?: RadarMenuView;
@@ -393,6 +395,7 @@ export function RadarLayerMenu({
   setCloudSource,
   homeHdAgency,
   airmassSource,
+  cloudSatellite = null,
   baseLayers,
   view = 'radar'
 }: RadarLayerMenuProps) {
@@ -518,8 +521,11 @@ export function RadarLayerMenu({
   ];
   const backdropDesc = {
     none: t('cloudsNoneDesc', 'Sense imatge de satèl·lit'),
-    global: t('cloudsGlobalDesc', 'Tot el món en infraroig, una imatge cada hora'),
-    hd: t('cloudsHdDesc', 'Més nitidesa, una imatge cada 10 minuts'),
+    // Meteosat a Europa i l'Àfrica; a la resta, l'IR global (useCloudSatellite).
+    global: cloudSatellite
+      ? t('cloudsSatelliteDesc', { satellite: HD_NAMES[cloudSatellite], defaultValue: 'Satèl·lit {{satellite}} en infraroig, una imatge cada 10 minuts' })
+      : t('cloudsGlobalDesc', 'Tot el món en infraroig, una imatge cada hora'),
+    hd: t('cloudsHdDesc', 'Tria el satèl·lit, en infraroig o en color, una imatge cada 10 minuts'),
     // «Masses d'aire» (Airmass): MSG (Europa i Àfrica) cada 15 min; el mosaic
     // de la resta del món, cada 3 h. «Temperatura»: la de 2 m del model.
     airmass: airmassSource === 'msg'
