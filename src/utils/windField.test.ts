@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   JET_LEGEND, JET_STOPS, jetLegendGradient, paletteForMode, windLut,
   cellPxAt, componentsFromSpeedDir, fieldCellFor, nearestValidWithin, particleCountFor, pickWindTier, renderWindTile, resolveTierForTime,
-  sampleSpeed, sampleWind, windRgb, windTierZoom, windTimelineSteps, windViewOverlays, wrapLon, type SpeedGrid, type WindGrid, type WindTier
+  lastThreeHourlySec, sampleSpeed, sampleWind, windRgb, windTierZoom, windTimelineSteps, windViewOverlays, wrapLon, type SpeedGrid, type WindGrid, type WindTier
 } from './windField';
 import type { Overlays } from './radarPhysics';
 
@@ -153,6 +153,22 @@ describe('windTimelineSteps: la barra de previsió', () => {
   it('a les 14:40, la primera és les 15:00; sense hores del model, només aquesta', () => {
     expect(windTimelineSteps(at('2026-12-19T14:40:00Z'), at('2026-12-25T06:00:00Z'))[0]).toBe(at('2026-12-19T15:00:00Z'));
     expect(windTimelineSteps(at('2026-12-19T14:40:00Z'), at('2026-12-19T14:40:00Z'))).toEqual([at('2026-12-19T15:00:00Z')]);
+  });
+});
+
+describe('lastThreeHourlySec: fins on arriba la barra', () => {
+  const times = (hours: number[]) => hours.map((h) => new Date(Date.UTC(2026, 11, 22, 12) + h * 3600e3).toISOString().slice(0, 16) + 'Z');
+  const threeHourly = Array.from({ length: 49 }, (_, k) => k * 3);
+
+  // Passada de les 12 UTC del 22-12-2026: de 3 en 3 h fins a 144 h i de 6 en 6 h fins a 360.
+  it('les passades llargues, només fins on van de 3 en 3 h', () => {
+    const long = times([...threeHourly, ...Array.from({ length: 36 }, (_, k) => 150 + k * 6)]);
+    expect(lastThreeHourlySec(long)).toBe(Date.UTC(2026, 11, 28, 12) / 1000);
+  });
+
+  it('les curtes, senceres; sense hores, null', () => {
+    expect(lastThreeHourlySec(times(threeHourly))).toBe(Date.UTC(2026, 11, 28, 12) / 1000);
+    expect(lastThreeHourlySec([])).toBeNull();
   });
 });
 

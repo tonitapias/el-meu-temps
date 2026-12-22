@@ -65,11 +65,11 @@ export const MainTemperatureDisplay = ({ temp, max, min, weatherLabel, labelSour
             
             {/* Càpsula d'Estat Meteorològic (Spatial UI) */}
             <div className={`flex items-center gap-3 px-3 py-1.5 rounded-full border w-fit shadow-[inset_0_1px_4px_rgba(255,255,255,0.1)] transition-colors duration-500 ${isValidTemp ? 'bg-black/40 border-white/10' : 'bg-slate-900/50 border-slate-700/50'}`}>
-                <span className={`w-2 h-2 rounded-full transition-colors duration-500 ${isValidTemp ? statusColor : 'bg-slate-600'}`}></span>
+                <span className={`shrink-0 w-2 h-2 rounded-full transition-colors duration-500 ${isValidTemp ? statusColor : 'bg-slate-600'}`}></span>
                 <span className={`text-xs font-black uppercase tracking-wider transition-colors duration-500 ${isValidTemp ? 'text-white' : 'text-slate-400'}`}>
                     {weatherLabel}
-                    {/* Blau, com els avisos del radar. */}
-                    {labelSource && <span title={labelSource.title} className="font-bold text-sky-300"> · {labelSource.text}</span>}
+                    {/* Blau, com els avisos del radar. El punt i la paraula, sempre a la mateixa línia. */}
+                    {labelSource && <>{' '}<span title={labelSource.title} className="font-bold text-sky-300 whitespace-nowrap">· {labelSource.text}</span></>}
                 </span>
             </div>
 

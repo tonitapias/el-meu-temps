@@ -17,11 +17,12 @@ const mapMounts = vi.hoisted(() => ({ count: 0 }));
 vi.mock('./RadarMap', async () => {
   const { useEffect } = await import('react');
   return {
-    default: function FakeRadarMap({ view, showLayerMenu, setShowLayerMenu }: { view: string; showLayerMenu: boolean; setShowLayerMenu: (show: boolean) => void }) {
+    default: function FakeRadarMap({ view, showLayerMenu, setShowLayerMenu, onProjectionChange, zone }: { zone?: { tz: string | null; fixedOffsetSec: number }; view: string; showLayerMenu: boolean; setShowLayerMenu: (show: boolean) => void; onProjectionChange: (minutes: number) => void }) {
       useEffect(() => { mapMounts.count++; }, []);
       return (
-        <div data-testid="radar-map" data-view={view}>
+        <div data-testid="radar-map" data-view={view} data-zone={zone && `${zone.tz} ${zone.fixedOffsetSec}`}>
           <button onClick={() => setShowLayerMenu(!showLayerMenu)}>{showLayerMenu ? 'Tanca les capes' : 'Obre les capes'}</button>
+          {[60, 50, 0].map((m) => <button key={m} onClick={() => onProjectionChange(m)}>{`projecció ${m}`}</button>)}
         </div>
       );
     }
@@ -40,6 +41,12 @@ describe('RadarModal: obrir i tancar sense bloquejar el frame', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('el mapa rep el fus del lloc consultat', async () => {
+    render(<RadarModal lat={34.73} lon={-92.23} timezone="America/Chicago" utcOffsetSec={-21600} onClose={() => {}} />);
+    await nextPaint();
+    expect(screen.getByTestId('radar-map').dataset.zone).toBe('America/Chicago -21600');
   });
 
   it('pinta primer la carcassa i munta el mapa després del primer pintat', async () => {
@@ -146,6 +153,18 @@ describe('RadarModal: obrir i tancar sense bloquejar el frame', () => {
       expect(screen.getByRole('heading', { name: `${CA.btnRadar} ${CA.radarTabSub}` })).toBeInTheDocument();
       expect(screen.getByRole('dialog')).toHaveAccessibleName(`${CA.btnRadar} ${CA.radarTabSub}`);
       expect(screen.getByTestId('radar-map')).toHaveAttribute('data-view', 'radar');
+    });
+
+    it('la capçalera del radar diu quanta projecció hi ha, i res si no n\'hi ha', async () => {
+      render(<RadarModal lat={41.39} lon={2.17} onClose={() => {}} />);
+      await nextPaint();
+      const title = () => screen.getByRole('heading').textContent;
+      fireEvent.click(screen.getByText('projecció 60'));
+      expect(title()).toContain('En directe i 1 h de projecció');
+      fireEvent.click(screen.getByText('projecció 50'));
+      expect(title()).toContain('En directe i 50 min de projecció');
+      fireEvent.click(screen.getByText('projecció 0'));
+      expect(title()).toBe(`${CA.btnRadar} ${CA.radarTabSub}`);
     });
 
     it('el botó Vent l\'obre directament en mode vent, amb el mateix mapa', async () => {

@@ -19,6 +19,8 @@ export const en = {
   layersTabMap: "Map",
   radarViewsLabel: "Map type",
   radarTabSub: "Live",
+  // Capçalera del radar quan hi ha projecció; {{span}} = «1 h» o «50 min».
+  radarTitleSubProjection: "Live and {{span}} projection",
   windTabSub: "6-day forecast",
   layersTabActive_one: "{{count}} on",
   layersTabActive_other: "{{count}} on",
@@ -141,13 +143,24 @@ export const en = {
   // --- Controls del reproductor ---
   btnPlay: "Play",
   btnPause: "Pause",
-  animPlaying: "ANIMATION PLAYING",
-  animCurrent: "CURRENT FRAME",
   animFrameAge: "{{n}} MIN AGO",
   radarTimeline: "Radar image time",
   radarFrameValue: "{{time}}, {{n}} min ago",
   radarFrameNow: "{{time}}, the latest",
-  btnRefresh: "Refresh data",
+  radarFrameProjection: "{{time}}, projection +{{n}} min",
+  radarProjectionTag: "PROJECTION +{{n}} MIN",
+  radarProjectionGrey: "In grey, where it is now",
+  // Barra de temps del radar i del vent (MapTimeBar): el valor al lloc consultat
+  timeBarHere: "At this place",
+  timeBarHereValue: "at this place, {{value}}",
+  timeBarCenter: "Map centre",
+  timeBarCenterValue: "at the map centre, {{value}}",
+  timeBarDry: "Dry",
+  timeBarApprox: "about {{value}}",
+  timeBarSnow: "snow",
+  timeBarSnowHere: "Snow here",
+  timeBarSnowCenter: "Snow at centre",
+  timeBarBackToNow: "Back to now",
   btnForceSync: "Retry Connection",
 
   // --- Errors i estats de càrrega ---
@@ -157,7 +170,6 @@ export const en = {
   radarTitle: "WEATHER RADAR",
   windTitle: "WIND MAP",
   windTimeline: "Wind forecast time",
-  windNow: "Back to now",
   windModeLabel: "What the colours show",
   windModeWind: "Wind",
   windModeGusts: "Gusts",
@@ -627,6 +639,11 @@ export const en = {
   },
   radarSourceMark: "radar",
   radarSourceHint: "From the radar: the forecast has no precipitation here right now.",
+  radarWmo: {
+    63: "light to moderate rain", 65: "moderate to heavy rain",
+    73: "light to moderate snow", 75: "moderate to heavy snow",
+    81: "light to moderate showers", 82: "moderate to heavy showers"
+  },
 
   moonPhases: {
     new: "New Moon",

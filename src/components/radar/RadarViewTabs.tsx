@@ -112,8 +112,12 @@ export function RadarViewTabs({ view, onChange, panelId, idPrefix }: RadarViewTa
 
 /** El nom del mapa obert, quan no hi ha pestanyes: la miniatura, «Radar» o «Vent» i de quan és. És el títol del diàleg
  *  (aria-labelledby del modal apunta a l'id). Sense vora ni fons, perquè no sembli un botó. */
-export function RadarViewTitle({ view, id }: { view: RadarMapView; id: string }) {
+export function RadarViewTitle({ view, id, projectionMinutes = 0 }: { view: RadarMapView; id: string; projectionMinutes?: number }) {
   const { t } = useTranslation();
+  // RainViewer no en té, i de vegades LibreWXR només en dona 50 min.
+  const radarSub = projectionMinutes > 0
+    ? t('radarTitleSubProjection', { span: projectionMinutes === 60 ? '1 h' : `${projectionMinutes} min` })
+    : t('radarTabSub', 'En directe');
   const wind = view === 'wind';
   const Thumb = wind ? WindThumb : RadarThumb;
   return (
@@ -122,7 +126,7 @@ export function RadarViewTitle({ view, id }: { view: RadarMapView; id: string })
       <span className="min-w-0">
         <span className="block truncate text-[17px] leading-tight font-bold text-white">{wind ? t('btnWind') : t('btnRadar')}</span>{' '}
         <span className={`block mt-0.5 text-xs leading-snug ${wind ? 'text-emerald-300' : 'text-cyan-300'}`}>
-          {wind ? t('windTabSub', 'Previsió 6 dies') : t('radarTabSub', 'En directe')}
+          {wind ? t('windTabSub', 'Previsió 6 dies') : radarSub}
         </span>
       </span>
     </h3>

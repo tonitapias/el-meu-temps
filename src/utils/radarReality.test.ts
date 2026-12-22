@@ -52,8 +52,9 @@ describe('firstForecastRainHour', () => {
     });
 });
 
-// Una imatge RGBA de w x h; `wet(x, y)` pinta el píxel de groc NEXRAD (35 dBZ, ~5,6 mm/h).
-const image = (w: number, h: number, wet: (x: number, y: number) => boolean, color = [255, 255, 0, 255]) => {
+const LW = 'https://api.librewxr.net';
+// Una imatge de valors de w x h; `wet(x, y)` hi posa el píxel de 35 dBZ (~5,6 mm/h): el gris és el dBZ + 32.
+const image = (w: number, h: number, wet: (x: number, y: number) => boolean, color = [67, 67, 67, 255]) => {
     const data = new Uint8ClampedArray(w * h * 4);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (wet(x, y)) data.set(color, (y * w + x) * 4);
     return data;
@@ -61,27 +62,30 @@ const image = (w: number, h: number, wet: (x: number, y: number) => boolean, col
 
 describe('rainFractionAround', () => {
     it('tot el voltant amb pluja: 1; només el centre: gairebé 0', () => {
-        expect(rainFractionAround(image(21, 21, () => true), 21, 21, 10, 10, 10, 0.5)).toBe(1);
-        const lone = rainFractionAround(image(21, 21, (x, y) => x === 10 && y === 10), 21, 21, 10, 10, 10, 0.5);
+        expect(rainFractionAround(LW, image(21, 21, () => true), 21, 21, 10, 10, 10, 0.5)).toBe(1);
+        const lone = rainFractionAround(LW, image(21, 21, (x, y) => x === 10 && y === 10), 21, 21, 10, 10, 10, 0.5);
         expect(lone).toBeGreaterThan(0);
         expect(lone).toBeLessThan(0.01);
     });
 
     it('mig cercle amb pluja: ~0,5', () => {
-        const f = rainFractionAround(image(41, 41, (x) => x < 20), 41, 41, 20, 20, 20, 0.5);
+        const f = rainFractionAround(LW, image(41, 41, (x) => x < 20), 41, 41, 20, 20, 20, 0.5);
         expect(f).toBeGreaterThan(0.45);
         expect(f).toBeLessThan(0.55);
     });
 
     it("l'eco més feble que el llindar no compta com a pluja", () => {
-        // Cian NEXRAD de 0 dBZ: hi ha eco, però per sota de 0,5 mm/h.
-        const faint = image(21, 21, () => true, [4, 233, 231, 255]);
-        expect(rainFractionAround(faint, 21, 21, 10, 10, 10, 0.5)).toBe(0);
+        // 18 dBZ: hi ha eco, però per sota de 0,5 mm/h.
+        const faint = image(21, 21, () => true, [50, 50, 50, 255]);
+        expect(rainFractionAround(LW, faint, 21, 21, 10, 10, 10, 0.5)).toBe(0);
+        // 19 dBZ (0,56 mm/h), sí; i si és neu, també.
+        expect(rainFractionAround(LW, image(21, 21, () => true, [51, 51, 51, 255]), 21, 21, 10, 10, 10, 0.5)).toBe(1);
+        expect(rainFractionAround(LW, image(21, 21, () => true, [179, 179, 179, 255]), 21, 21, 10, 10, 10, 0.5)).toBe(1);
     });
 
     it('a la vora de la imatge, només compta la part del cercle que hi és', () => {
         // El lloc a la cantonada: se'n veu un quart de cercle, tot moll. 1, no 0,25 (el que és fora no és "sec").
-        expect(rainFractionAround(image(10, 10, () => true), 10, 10, 0, 0, 8, 0.5)).toBe(1);
+        expect(rainFractionAround(LW, image(10, 10, () => true), 10, 10, 0, 0, 8, 0.5)).toBe(1);
     });
 });
 

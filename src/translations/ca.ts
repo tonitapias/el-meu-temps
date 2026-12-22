@@ -17,6 +17,8 @@ export const ca = {
   layersTabMap: "Mapa",
   radarViewsLabel: "Tipus de mapa",
   radarTabSub: "En directe",
+  // Capçalera del radar quan hi ha projecció; {{span}} = «1 h» o «50 min».
+  radarTitleSubProjection: "En directe i {{span}} de projecció",
   windTabSub: "Previsió 6 dies",
   layersTabActive_one: "{{count}} activa",
   layersTabActive_other: "{{count}} actives",
@@ -139,13 +141,25 @@ export const ca = {
   // Controls del reproductor
   btnPlay: "Reproduir",
   btnPause: "Pausar",
-  animPlaying: "ANIMACIÓ EN CURS",
-  animCurrent: "CAPTURA ACTUAL",
   animFrameAge: "FA {{n}} MIN",
   radarTimeline: "Hora de la imatge del radar",
   radarFrameValue: "{{time}}, fa {{n}} min",
   radarFrameNow: "{{time}}, la més recent",
-  btnRefresh: "Actualitzar dades",
+  radarFrameProjection: "{{time}}, projecció de +{{n}} min",
+  radarProjectionTag: "PROJECCIÓ +{{n}} MIN",
+  radarProjectionGrey: "En gris, on és ara",
+  // Barra de temps del radar i del vent (MapTimeBar): el valor al lloc consultat
+  timeBarHere: "Al lloc",
+  timeBarHereValue: "al lloc, {{value}}",
+  timeBarCenter: "Al centre",
+  timeBarCenterValue: "al centre del mapa, {{value}}",
+  timeBarDry: "Sec",
+  // El valor per al lector de pantalla (a la barra es veu «≈ 12 mm/h»).
+  timeBarApprox: "uns {{value}}",
+  timeBarSnow: "neu",
+  timeBarSnowHere: "Neu al lloc",
+  timeBarSnowCenter: "Neu al centre",
+  timeBarBackToNow: "Torna a l'hora d'ara",
   btnForceSync: "Reintentar Connexió",
 
   // Errors i estats de càrrega
@@ -155,7 +169,6 @@ export const ca = {
   radarTitle: "RADAR METEOROLÒGIC",
   windTitle: "MAPA DE VENT",
   windTimeline: "Hora de la previsió del vent",
-  windNow: "Torna a l'hora d'ara",
   windModeLabel: "Què mostren els colors",
   windModeWind: "Vent",
   windModeGusts: "Ratxes",
@@ -639,6 +652,13 @@ export const ca = {
   // La marca de l'etiqueta de la targeta quan el tipus de temps el diu el radar (la previsió no hi porta precipitació ara).
   radarSourceMark: "radar",
   radarSourceHint: "Ho diu el radar: la previsió no hi posa precipitació ara.",
+  // Les etiquetes de la targeta quan la intensitat la diu el radar: un marge, perquè sol (vegeu utils/radarReality.ts) no
+  // distingeix prou la moderada de la forta. La pluja, la neu i els ruixats febles, i l'aiguaneu, amb les de sempre (wmo).
+  radarWmo: {
+    63: "Pluja de feble a moderada", 65: "Pluja de moderada a forta",
+    73: "Nevada de feble a moderada", 75: "Nevada de moderada a forta",
+    81: "Ruixats de febles a moderats", 82: "Ruixats de moderats a forts"
+  },
   
   moonPhases: {
     new: "Lluna Nova",

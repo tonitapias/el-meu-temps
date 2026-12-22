@@ -143,6 +143,21 @@ export function windTimelineSteps(nowSec: number, lastValidSec: number): number[
   return steps;
 }
 
+/**
+ * Fins on arriba la barra: l'última hora de l'ECMWF de 3 en 3 h, uns 6 dies. Les passades de les 00 i les 12 UTC continuen
+ * fins a 15 dies, però de 6 en 6 h: la meitat dels passos de la barra no hi tindrien dades, i la reproducció s'hi aturava.
+ */
+export function lastThreeHourlySec(validTimes: ReadonlyArray<string>): number | null {
+  let last: number | null = null;
+  for (const v of validTimes) {
+    const t = Date.parse(v) / 1000;
+    if (Number.isNaN(t)) continue;
+    if (last !== null && t - last > 3 * HOUR) break;
+    last = t;
+  }
+  return last;
+}
+
 /** Hora del model (ISO) més propera a `atSec`, si n'és a `maxSec` segons com a molt. */
 export function nearestValidWithin(validTimes: ReadonlyArray<string>, atSec: number, maxSec: number): string | null {
   let best: string | null = null;

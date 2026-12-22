@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import * as z from 'zod/mini';
 import { RainViewerResponseSchema } from '../utils/radarPhysics';
 import { fetchWithTimeout } from '../utils/networkUtils';
+import { lastMeasuredSec, RADAR_FRESH_SEC } from '../utils/radarTimeline';
 import {
   areLibreWxrTilesDown, isLibreWxrStuck, lonLatToTile, measureFrameChange, STUCK_CHECK_ZOOM
 } from '../utils/radarSampling';
@@ -38,6 +39,16 @@ export function manifestFreshUntil(data: RadarSources, fetchedAt: number): numbe
   return Math.max(until, fetchedAt + MIN_CACHE_MS);
 }
 
+/**
+ * Actualitzant en segon pla: si aquesta vegada LibreWXR no ha respost, però la seva última imatge encara és d'ara, el mapa
+ * es queda com està. Una fallada d'un moment no l'ha de fer saltar a RainViewer, amb una altra paleta i sense projecció.
+ */
+function keepsPrevious(next: RadarSources, previous: RadarSources | null, nowMs: number): boolean {
+  if (!next.librewxr && !next.rainviewer) return true;
+  const last = lastMeasuredSec(previous?.librewxr);
+  return !next.librewxr && last !== null && nowMs / 1000 - last <= RADAR_FRESH_SEC;
+}
+
 // Es consulten els dos proveïdors en paral·lel (si LibreWXR no respon, no cal
 // esperar el seu temps d'espera per demanar RainViewer), però el mapa en
 // dibuixa UN de sol (vegeu useRadarSources): LibreWXR, que arriba a més llocs
@@ -50,9 +61,8 @@ export function manifestFreshUntil(data: RadarSources, fetchedAt: number): numbe
 // donen la mateixa imatge byte a byte: la seva paleta "Universal Blue", amb
 // la plugim beix i mig transparent) i les seves zones de pluja no coincideixen
 // amb les de LibreWXR a la mateixa hora; totes dues juntes eren dues paletes i
-// dues formes de pluja barrejades. A més, la taula NEXRAD de radarSampling
-// llegeix aquesta plugim beix com a 70-73 dBZ (centenars de mm/h): els avisos
-// (useRadarRealityCheck, useRadarNowcastTiming) només mostregen LibreWXR.
+// dues formes de pluja barrejades. Els avisos (useRadarRealityCheck,
+// useRadarNowcastTiming) només mostregen LibreWXR.
 const LIBREWXR_URL = 'https://api.librewxr.net/public/weather-maps.json';
 const RAINVIEWER_URL = 'https://api.rainviewer.com/public/weather-maps.json';
 
@@ -85,6 +95,9 @@ export function useRadarData() {
   const [librewxrData, setLibrewxrData] = useState<RadarData | null>(null);
   const [rainviewerData, setRainviewerData] = useState<RadarData | null>(null);
 
+  // El que ensenya aquest hook ara, per a les actualitzacions en segon pla (keepsPrevious).
+  const shownRef = useRef<RadarSources | null>(null);
+
   // Ref de seguretat per evitar actualitzacions d'estat si el mapa es tanca abans d'acabar el fetch
   const isMountedRef = useRef(true);
 
@@ -93,9 +106,13 @@ export function useRadarData() {
     return () => { isMountedRef.current = false; };
   }, []);
 
-  const fetchRadarData = useCallback(async (forceFetch = false) => {
+  /**
+   * `silent`: amb el radar obert i una imatge a la vista, sense el vel de càrrega. Si no hi arriba res, es queda el que
+   * hi havia (sense l'error a pantalla completa) i es torna a provar a la següent.
+   */
+  const fetchRadarData = useCallback(async (forceFetch = false, silent = false) => {
     if (!isMountedRef.current) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
 
     try {
       const now = Date.now();
@@ -103,7 +120,9 @@ export function useRadarData() {
       // Retornem memòria cau si és vàlida (vegeu manifestFreshUntil) i no s'ha forçat l'actualització
       if (!forceFetch && globalRadarCache && now < globalRadarCache.freshUntil) {
         const { librewxr, rainviewer } = globalRadarCache.data;
+        if (silent && keepsPrevious(globalRadarCache.data, shownRef.current, now)) return;
         if (isMountedRef.current) {
+          shownRef.current = globalRadarCache.data;
           setRadarData(librewxr ?? rainviewer);
           setLibrewxrData(librewxr);
           setRainviewerData(rainviewer);
@@ -125,9 +144,11 @@ export function useRadarData() {
       }
 
       const data = await globalRadarFetchPromise;
+      if (silent && keepsPrevious(data, shownRef.current, now)) return;
       globalRadarCache = { data, freshUntil: manifestFreshUntil(data, now) };
 
       if (isMountedRef.current) {
+        shownRef.current = data;
         setRadarData(data.librewxr ?? data.rainviewer);
         setLibrewxrData(data.librewxr);
         setRainviewerData(data.rainviewer);
@@ -136,12 +157,12 @@ export function useRadarData() {
 
     } catch (err: unknown) {
       console.error("[useRadarData] Error obtenint dades de radar:", err instanceof Error ? err.message : err);
-      if (isMountedRef.current) {
+      if (isMountedRef.current && !silent) {
         setError(true);
       }
     } finally {
       globalRadarFetchPromise = null;
-      if (isMountedRef.current) {
+      if (isMountedRef.current && !silent) {
         setLoading(false);
       }
     }

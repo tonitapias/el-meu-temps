@@ -24,7 +24,7 @@ import {
   type HdAgency,
 } from '../utils/radarPhysics';
 import { loadRadarLayers, saveRadarLayers } from '../utils/radarLayerPrefs';
-import { getSafeLocale, type WeatherUnit } from '../utils/formatters';
+import type { WeatherUnit } from '../utils/formatters';
 import { readStorage } from '../utils/safeStorage';
 
 // 2. DOMINI D'ESTAT EXTRET
@@ -37,6 +37,8 @@ import { RadarLayerMenu } from './radar/RadarLayerMenu';
 import { RadarLegend } from './radar/RadarLegend';
 import { WindTimeline } from './radar/WindTimeline';
 import { WindModeToggle } from './radar/WindModeToggle';
+import { BackToNowButton } from './radar/MapTimeBar';
+import { ProjectionBadge } from './radar/ProjectionBadge';
 import type { WindColorMode } from '../utils/windField';
 
 // 4. ELS NOUS HOOKS (CLEAN ARCHITECTURE)
@@ -51,6 +53,12 @@ import { useIsobars } from '../hooks/radar/useIsobars';
 import { useColdCores } from '../hooks/radar/useColdCores';
 import { useIsotherms } from '../hooks/radar/useIsotherms';
 import { useWindField, useWindTimeline } from '../hooks/radar/useWindField';
+import { useMapPoint } from '../hooks/radar/useMapPoint';
+import { useRadarPlaceRain } from '../hooks/radar/useRadarPlaceRain';
+import { useWindPlaceSeries } from '../hooks/radar/useWindPlaceSeries';
+import { useNow } from '../hooks/useNow';
+import { buildRadarTimeline, lastMeasuredSec, RADAR_FRESH_SEC } from '../utils/radarTimeline';
+import type { RadarPalette } from '../utils/rainPalette';
 import { isobarThemeFor } from '../utils/isobars';
 import { TEMP_LEVEL_HPA, type TempLevel } from '../utils/surfaceTemperature';
 import { JET_MAX_ZOOM, windViewOverlays } from '../utils/windField';
@@ -59,6 +67,8 @@ import { MapProbe } from './radar/MapProbe';
 import { MapLoadingNotice } from './radar/MapLoadingNotice';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
 import { forecastDayLabel } from '../utils/forecastDayLabel';
+import { deviceZone, placeTime } from '../utils/placeClock';
+import type { ZoneCtx } from '../utils/solar/solarTime';
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
 
@@ -76,6 +86,7 @@ if (MAPBOX_TOKEN) {
 export type RadarMapView = 'radar' | 'wind';
 
 const NO_PREFETCH: ReadonlyArray<number> = [];
+const DEVICE_ZONE = deviceZone();
 
 // Què pinten els colors del mapa de vent (vent o ratxes): es recorda d'una vegada per l'altra.
 const WIND_COLORS_KEY = 'meteoai_wind_colors';
@@ -104,6 +115,10 @@ interface RadarMapProps {
   // no una simple (show: boolean) => void, perquè useMapLifecycle ho exigeix.
   showLayerMenu: boolean;
   setShowLayerMenu: Dispatch<SetStateAction<boolean>>;
+  /** Minuts de projecció que hi ha després de l'última imatge del radar (0, cap): per a la capçalera del modal. */
+  onProjectionChange?: (minutes: number) => void;
+  /** El fus del lloc consultat: totes les hores del mapa són les d'allà, també amb el mapa mogut. Sense, el del dispositiu. */
+  zone?: ZoneCtx;
 }
 
 // Temps que es veu cada hora de la previsió en reproduir-la (comptat des que ja es veu, no des que es demana).
@@ -114,13 +129,27 @@ const WIND_STEP_MS = 900;
 const WIND_PREFETCH = 4;
 // Quant ha de durar una càrrega del vent o de la temperatura perquè surti l'avís «Carregant…».
 const MAP_LOADING_DELAY_MS = 600;
+// Cada quant es mira si l'última imatge del radar encara és d'ara i si ja en toca una de nova: en surt una cada 10 min i
+// arriba 1 o 2 min després. La llista no es demana més d'un cop per minut (manifestFreshUntil).
+const CLOCK_MS = 30_000;
+const NEXT_RADAR_IMAGE_SEC = 11 * 60;
 
-export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMenu, setShowLayerMenu }: RadarMapProps) {
+export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMenu, setShowLayerMenu, onProjectionChange, zone = DEVICE_ZONE }: RadarMapProps) {
   // L'idioma de l'app (usePreferences().lang, vegeu src/i18n.ts).
   const { t, lang } = useTranslation();
 
   // Una sola font de radar: LibreWXR, o RainViewer si LibreWXR no respon, no envia imatges o hi és encallat (useRadarSources).
   const { loading, error, mapData: radarData, fetchRadarData } = useRadarSources(lat, lon);
+
+  // Línia temporal del radar: les imatges mesurades i, si l'última és d'ara, la projecció.
+  const nowSec = useNow(CLOCK_MS);
+  const measuredSec = lastMeasuredSec(radarData);
+  const radarIsFresh = measuredSec !== null && nowSec - measuredSec <= RADAR_FRESH_SEC;
+  const timeline = useMemo(() => (radarData ? buildRadarTimeline(radarData, radarIsFresh) : null), [radarData, radarIsFresh]);
+  // Amb el radar obert, les imatges noves entren soles (abans calia prémer el botó d'actualitzar).
+  useEffect(() => {
+    if (view === 'radar' && measuredSec !== null && nowSec - measuredSec >= NEXT_RADAR_IMAGE_SEC) void fetchRadarData(false, true);
+  }, [view, nowSec, measuredSec, fetchRadarData]);
 
   const BASE_LAYERS: Record<BaseLayerType, BaseLayerConfig> = useMemo(() => ({
     dark: { name: t('baseDark', 'Fosc'), url: `https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/{z}/{x}/{y}@2x?access_token=${MAPBOX_TOKEN}`, attribution: '&copy; Mapbox' },
@@ -174,17 +203,12 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
 
   // Referències essencials per als Hooks
   const mapContainerRef = useRef<HTMLDivElement>(null);
-  const timeDisplayRef = useRef<HTMLSpanElement>(null);
   const overlaysRef = useRef<Overlays>(mapOverlays);
   const chosenOverlaysRef = useRef<Overlays>(chosenOverlays);
   const currentFrameTimestampRef = useRef<number | null>(null);
 
-  // Sempre en 24 h i en l'idioma de l'app: abans era el del mòbil i, en anglès, sortia «05:00 PM», que no cap a la
-  // targeta de l'hora dels controls.
-  const formatTime = useCallback((ts?: number | null) => {
-    if (ts === null || ts === undefined || isNaN(ts)) return "--:--";
-    return new Date(ts * 1000).toLocaleTimeString(getSafeLocale(lang), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  }, [lang]);
+  // L'hora del lloc consultat i sempre en 24 h: abans era la del mòbil i, en anglès, sortia «05:00 PM», que no cap a la barra.
+  const formatTime = useCallback((ts?: number | null) => placeTime(ts, zone), [zone]);
 
   // Capes independents (pluja, llamps, nit...). Els núvols van per setCloudSource.
   const toggleOverlay = useCallback((key: OverlayToggleKey) => {
@@ -269,7 +293,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   const { timelineRef: airmassTimelineRef, version: airmassTimelineVersion } = useAirmassTimeline(mapOverlays.airmass);
 
   const {
-    isPlaying, pausePlayback, framesCount, currentFrameTimestamp, frameIndex, frameTimes, seekFrame,
+    isPlaying, pausePlayback, currentFrameTimestamp, frameIndex, frameTimes, nowIndex, seekFrame,
     injectLayersIntoMap, togglePlay, setAnimationActive, applyFrameVisibility,
     refreshHdTimeline, refreshLightningTimeline, resetLayerBookkeeping, radarFramesRef, currentFrameIndexRef
   } = useRadarAnimation({
@@ -277,8 +301,6 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     mapRef,
     overlaysRef,
     currentFrameTimestampRef,
-    timeDisplayRef,
-    formatTime,
     syncLighting,
     syncAtmosphere,
     styleReadyRef,
@@ -315,7 +337,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   const tempLevel: TempLevel = tempLevelOf(mapOverlays);
   // Amb la temperatura en superfície, el radar de LibreWXR es pinta amb la rampa de sobre la temperatura
   // (useRadarAnimation); RainViewer no la pot servir i hi continua amb la seva paleta.
-  const radarPalette = radarData && /rainviewer\.com/i.test(radarData.host) ? 'rainviewer'
+  const radarPalette: RadarPalette = radarData && /rainviewer\.com/i.test(radarData.host) ? 'rainviewer'
     : showSurfaceTemp ? 'overTemperature' : 'nexrad';
   const surfaceTemp = useSurfaceTemperature({
     mapRef,
@@ -327,6 +349,16 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     frameTimestamp: currentFrameTimestamp,
     level: tempLevel
   });
+  // El punt que llegeix la barra: el del mig del mapa, que és el lloc consultat fins que es mou.
+  const point = useMapPoint(mapRef, webglKey, lat, lon);
+  // La pluja en aquest punt a cada imatge, per a la barra; al mapa de vent no cal.
+  const placeRain = useRadarPlaceRain(isWind ? null : timeline, point.lat, point.lon);
+  const projectionMinutes = nowIndex >= 0 && nowIndex < frameTimes.length - 1
+    ? Math.round((frameTimes[frameTimes.length - 1] - frameTimes[nowIndex]) / 60) : 0;
+  useEffect(() => { onProjectionChange?.(projectionMinutes); }, [projectionMinutes, onProjectionChange]);
+  const shownProjection = !isWind && nowIndex >= 0 && frameIndex > nowIndex && frameIndex < frameTimes.length
+    ? Math.round((frameTimes[frameIndex] - frameTimes[nowIndex]) / 60) : null;
+
   // Barra de previsió del mapa de vent: l'hora triada i la reproducció van lligades a quan s'ha obert (en tornar-hi,
   // es comença de nou per ara, aturat).
   const windSteps = useWindTimeline(isWind, windOpenedAtSec);
@@ -384,6 +416,20 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     mode: windColors,
     prefetchSecs: windPlaying ? windSteps.slice(windIndex + 1, windIndex + 1 + WIND_PREFETCH) : NO_PREFETCH
   });
+  // El vent en aquest punt, per a la barra: la sèrie de totes les hores i, de la que es veu, el mateix valor que el mapa. La sèrie
+  // és de la cel·la més propera i el mapa interpola entre cel·les: en una costa amb muntanya, uns quants km/h de diferència.
+  const placeWind = useWindPlaceSeries(wind.chain, point.lat, point.lon, windColors, windSteps);
+  const windShownKey = wind.readyAtSec === null ? null : `${wind.readyAtSec}|${windColors}|${wind.label}|${point.lat}|${point.lon}`;
+  const [mapWind, setMapWind] = useState<{ key: string; kmh: number } | null>(null);
+  const sampleWind = wind.sampleAt;
+  useEffect(() => {
+    if (!windShownKey) return;
+    let cancelled = false;
+    sampleWind(point.lat, point.lon).then((v) => {
+      if (!cancelled && v && 'kmh' in v) setMapWind({ key: windShownKey, kmh: v.kmh });
+    });
+    return () => { cancelled = true; };
+  }, [windShownKey, sampleWind, point.lat, point.lon]);
   const windPlayingNow = windPlaying && wind.state !== 'error';
   // Avís de càrrega del vent i de la temperatura (a dalt del mapa i a la llegenda): llegir una zona o una hora nova
   // triga uns segons. Només si dura: les hores llegides per avançat en reproduir no el fan parpellejar. Amb el vent
@@ -488,10 +534,10 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
 
   // 1. Dades Noves (Injecció)
   useEffect(() => {
-    if (radarData && mapRef.current) {
-      injectLayersIntoMap(radarData);
+    if (radarData && timeline && mapRef.current) {
+      injectLayersIntoMap(radarData, timeline);
     }
-  }, [radarData, injectLayersIntoMap, mapRef]);
+  }, [radarData, timeline, injectLayersIntoMap, mapRef]);
 
   // 2. Sincronització global quan canvien els overlays, la baseLayer, la
   // pestanya o el mapa (webglKey). syncLayersState és estable: no s'executa a
@@ -576,9 +622,8 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
 
       <div key={`mapbox-phoenix-${webglKey}`} ref={mapContainerRef} className="w-full h-full" />
 
-      {/* Per sobre dels controls de reproducció del radar o de la barra de previsió del vent (64 px; la barra de temps
-          és dins la targeta de l'hora). */}
-      <div className="absolute bottom-[calc(max(env(safe-area-inset-bottom,24px),24px)+72px)] left-[max(env(safe-area-inset-left,10px),10px)] z-[999] flex flex-col items-start gap-1.5 pointer-events-none">
+      {/* Per sobre de la barra de temps (MapTimeBar): 64 px al mòbil i 76 a partir de 640 px d'ample i 500 d'alt. */}
+      <div className="absolute bottom-[calc(max(env(safe-area-inset-bottom,24px),24px)+72px)] [@media(min-width:640px)_and_(min-height:500px)]:bottom-[calc(max(env(safe-area-inset-bottom,24px),24px)+84px)] left-[max(env(safe-area-inset-left,10px),10px)] z-[999] flex flex-col items-start gap-1.5 pointer-events-none">
         {showAttribution && (
           <>
             <a
@@ -681,17 +726,18 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
         </button>
       </div>
 
+      {/* El centre del mapa: el punt que llegeix la barra. Amb vora fosca, perquè es vegi també sobre la pluja i el vent. */}
       <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 pointer-events-none z-10 flex items-center justify-center">
         <div className="absolute inset-0 bg-cyan-400/20 rounded-full animate-ping"></div>
-        <div className="w-1.5 h-1.5 bg-cyan-400 rounded-full shadow-[0_0_12px_rgba(6,182,212,1)]"></div>
-        <div className="absolute w-6 h-6 border border-cyan-500/30 rounded-full"></div>
+        <div className="w-2 h-2 bg-cyan-400 rounded-full shadow-[0_0_0_2px_rgba(5,8,16,0.85),0_0_12px_rgba(6,182,212,1)]"></div>
+        <div className="absolute w-6 h-6 border-2 border-white/85 rounded-full shadow-[0_0_0_1px_rgba(5,8,16,0.6),inset_0_0_0_1px_rgba(5,8,16,0.6)]"></div>
       </div>
 
       <MapLoadingNotice
         layer={windLoading ? windColors : surfaceTempLoading ? 'temperature' : null}
         detail={windLoading
           // El vent: l'hora que es llegeix (el model surt quan ja hi és); la temperatura: el model i l'hora que vindran.
-          ? (windAtSec !== undefined ? `${forecastDayLabel(windAtSec, windOpenedAtSec, lang, t('today'), t('tomorrow'))} · ${formatTime(windAtSec)}` : null)
+          ? (windAtSec !== undefined ? `${forecastDayLabel(windAtSec, windOpenedAtSec, lang, t('today'), t('tomorrow'), zone)} · ${formatTime(windAtSec)}` : null)
           : surfaceTemp.label && surfaceTemp.validSec !== null
             ? `${TEMP_LEVEL_HPA[tempLevel] ? `${TEMP_LEVEL_HPA[tempLevel]} hPa · ` : ''}${surfaceTemp.label} · ${formatTime(surfaceTemp.validSec)}`
             : null}
@@ -724,26 +770,29 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
         view={view}
       />
 
+      {shownProjection !== null && <ProjectionBadge minutes={shownProjection} showsGrey={mapOverlays.precip} />}
+
       {!isWind && <RadarPlaybackControls
         isPlaying={isPlaying}
         togglePlay={togglePlay}
-        framesCount={framesCount}
-        currentFrameTimestamp={currentFrameTimestamp}
-        formatTime={formatTime}
-        loading={loading}
-        onRefresh={() => fetchRadarData(true)}
-        timeDisplayRef={timeDisplayRef}
-        frameIndex={frameIndex}
         frameTimes={frameTimes}
+        frameIndex={frameIndex}
+        nowIndex={nowIndex}
         onSeek={seekFrame}
+        nowSec={nowSec}
+        placeRain={placeRain}
+        atPlace={point.atPlace}
+        palette={radarPalette}
+        zone={zone}
       />}
 
-      {/* A l'altura de la llegenda, a la dreta: a sobre de la barra de previsió. */}
-      {isWind && (
-        <div className="absolute bottom-[calc(max(env(safe-area-inset-bottom,24px),24px)+72px)] right-[max(env(safe-area-inset-right,10px),10px)] z-[999]">
-          <WindModeToggle mode={windColors} onChange={setWindColors} />
-        </div>
-      )}
+      {/* A l'altura de la llegenda, a la dreta: a sobre de la barra de temps. */}
+      <div className="absolute bottom-[calc(max(env(safe-area-inset-bottom,24px),24px)+72px)] [@media(min-width:640px)_and_(min-height:500px)]:bottom-[calc(max(env(safe-area-inset-bottom,24px),24px)+84px)] right-[max(env(safe-area-inset-right,10px),10px)] z-[999] flex flex-col items-end gap-2 pointer-events-none">
+        {isWind
+          ? windIndex > 0 && <BackToNowButton onClick={() => seekWind(0)} />
+          : nowIndex >= 0 && frameIndex !== nowIndex && <BackToNowButton onClick={() => seekFrame(nowIndex)} />}
+        {isWind && <WindModeToggle mode={windColors} onChange={setWindColors} />}
+      </div>
 
       {isWind && (
         <WindTimeline
@@ -754,7 +803,11 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
           onTogglePlay={toggleWindPlay}
           loading={wind.state === 'loading'}
           nowSec={windOpenedAtSec}
-          formatTime={formatTime}
+          zone={zone}
+          mode={windColors}
+          placeWind={placeWind}
+          atPlace={point.atPlace}
+          shownWind={mapWind && mapWind.key === windShownKey ? mapWind.kmh : null}
         />
       )}
 

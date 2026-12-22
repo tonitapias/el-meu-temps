@@ -93,6 +93,10 @@ export default function CurrentWeather(props: CurrentWeatherProps) {
 
   if (!weather) return null;
 
+  // La intensitat que diu el radar és un marge («Pluja de moderada a forta»), com a l'avís: vegeu utils/radarReality.ts.
+  const radarLabels = (TRANSLATIONS[props.lang] || TRANSLATIONS.ca).radarWmo as Record<number, string | undefined>;
+  const weatherLabel = (fromRadar && radarLabels[props.radarCode as number]) || weather.visuals.weatherLabel as string;
+
   // OBTENCIÓ BLINDADA (Fix TypeScript: Declarem explícitament l'estructura Record per als fallbacks)
   const rawData: Record<string, unknown> = isSafeObject(props.data) ? props.data : {};
   const currentData: Record<string, unknown> = isSafeObject(rawData.current) ? rawData.current : {};
@@ -176,7 +180,7 @@ export default function CurrentWeather(props: CurrentWeatherProps) {
       temp={parseMetric(weather.temps.main)}
       max={parseMetric(weather.temps.max)}
       min={parseMetric(weather.temps.min)}
-      weatherLabel={weather.visuals.weatherLabel as string}
+      weatherLabel={weatherLabel}
       labelSource={fromRadar ? { text: uiText.radarSourceMark, title: uiText.radarSourceHint } : null}
       statusColor={weather.visuals.statusColor as string}
       advisoryLabel={advisoryLabel}

@@ -213,6 +213,8 @@ export const DashboardModals = () => {
                     lat={loc?.latitude || 0}
                     lon={loc?.longitude || 0}
                     initialView={modals.showWindMap ? 'wind' : 'radar'}
+                    timezone={weatherData.timezone}
+                    utcOffsetSec={weatherData.utc_offset_seconds}
                     onClose={() => { actions.setShowRadar(false); actions.setShowWindMap(false); }}
                 />
             )}

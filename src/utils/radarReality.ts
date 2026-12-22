@@ -29,7 +29,13 @@ export const RAIN_LOOKAHEAD_HOURS = 3;
 export type RadarRainIntensity = 'light' | 'moderate' | 'heavy';
 export type RainExtent = 'local' | 'wide';
 
-/** Amb els mateixos llindars que el codi del temps (precipitationRules: forta per sobre de 4 mm/h, moderada des d'1,5). */
+/**
+ * Amb els mateixos llindars que el codi del temps (precipitationRules: forta per sobre de 4 mm/h, moderada des d'1,5).
+ * És el graó del radar, no el que cau segur: l'avís i l'etiqueta de la targeta en diuen un marge («de feble a moderada»,
+ * «de moderada a forta»; RadarRealityBanner i radarWmo). LibreWXR fa servir el màxim de tota la columna d'aire i, contra
+ * pluviòmetres (26 hores del 13 al 22-12-2026, uns 2.000 casos amb pluja), quan el radar passava de 4 mm/h també en queien
+ * més de 4 l'11 % de les vegades a Europa i el 37 % als EUA; 1,5 o més, el 58 % i el 70 %.
+ */
 export const radarRainIntensity = (mmPerHour: number): RadarRainIntensity => {
     const { MODERATE, HEAVY } = WEATHER_THRESHOLDS.PRECIPITATION;
     if (mmPerHour > HEAVY) return 'heavy';
@@ -89,7 +95,7 @@ const SNOW_CODES: Record<RadarRainIntensity, number> = { light: 71, moderate: 73
  * El codi de temps d'ara segons el radar, per a la icona i l'etiqueta de la targeta (quan el radar veu precipitació
  * confirmada i la previsió no). Pluja, aiguaneu o neu amb la regla de la neu del motor (surfacePrecipType: temperatura
  * crua a 2 m, la isoterma amb què decideix el motor i l'altitud); la intensitat, la de l'avís (radarRainIntensity), perquè
- * la icona i l'avís diguin el mateix. Un ruixat aïllat (rainExtent 'local') és un ruixat (80-82).
+ * la icona i l'avís diguin el mateix (l'etiqueta, amb el mateix marge: radarWmo). Un ruixat aïllat (rainExtent 'local') és un ruixat (80-82).
  * null = la icona no es toca: amb inversió (pot ser pluja que es glaça, neu o totes dues), o sense temperatura o isoterma.
  * Mai tempesta: el radar sol no ho pot dir.
  */
