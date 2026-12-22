@@ -116,6 +116,8 @@ export const Z_LAYERS = {
   // sobre de la imatge i per sota del radar.
   PIS_4B_OUTLINES: 'layer-outlines',
   PIS_5_HIGH_ATMOS: 'z-index-radar',
+  // Àncora de la pluja d'ara en gris (projecció del radar): per sobre dels núvols i per sota de totes les imatges de pluja.
+  PIS_5A_RAIN_NOW: 'z-index-rain-now',
   // Àncora entre el radar (per sota) i els llamps (per sobre): cada capa de
   // radar nova s'insereix just sota aquesta, i les de llamps just sota les
   // etiquetes, de manera que un fotograma de radar afegit més tard mai tapa

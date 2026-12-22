@@ -18,6 +18,8 @@ export const es = {
   layersTabMap: "Mapa",
   radarViewsLabel: "Tipo de mapa",
   radarTabSub: "En directo",
+  // Capçalera del radar quan hi ha projecció; {{span}} = «1 h» o «50 min».
+  radarTitleSubProjection: "En directo y {{span}} de proyección",
   windTabSub: "Previsión 6 días",
   layersTabActive_one: "{{count}} activa",
   layersTabActive_other: "{{count}} activas",
@@ -140,13 +142,24 @@ export const es = {
   // --- Controls del reproductor ---
   btnPlay: "Reproducir",
   btnPause: "Pausar",
-  animPlaying: "ANIMACIÓN EN CURSO",
-  animCurrent: "CAPTURA ACTUAL",
   animFrameAge: "HACE {{n}} MIN",
   radarTimeline: "Hora de la imagen del radar",
   radarFrameValue: "{{time}}, hace {{n}} min",
   radarFrameNow: "{{time}}, la más reciente",
-  btnRefresh: "Actualizar datos",
+  radarFrameProjection: "{{time}}, proyección de +{{n}} min",
+  radarProjectionTag: "PROYECCIÓN +{{n}} MIN",
+  radarProjectionGrey: "En gris, dónde está ahora",
+  // Barra de temps del radar i del vent (MapTimeBar): el valor al lloc consultat
+  timeBarHere: "En el lugar",
+  timeBarHereValue: "en el lugar, {{value}}",
+  timeBarCenter: "En el centro",
+  timeBarCenterValue: "en el centro del mapa, {{value}}",
+  timeBarDry: "Seco",
+  timeBarApprox: "unos {{value}}",
+  timeBarSnow: "nieve",
+  timeBarSnowHere: "Nieve en el lugar",
+  timeBarSnowCenter: "Nieve en el centro",
+  timeBarBackToNow: "Volver a ahora",
   btnForceSync: "Reintentar Conexión",
 
   // --- Errors i estats de càrrega ---
@@ -156,7 +169,6 @@ export const es = {
   radarTitle: "RADAR METEOROLÓGICO",
   windTitle: "MAPA DE VIENTO",
   windTimeline: "Hora de la previsión del viento",
-  windNow: "Volver a la hora actual",
   windModeLabel: "Qué muestran los colores",
   windModeWind: "Viento",
   windModeGusts: "Rachas",
@@ -626,6 +638,11 @@ export const es = {
   },
   radarSourceMark: "radar",
   radarSourceHint: "Lo dice el radar: la previsión no pone precipitación aquí ahora.",
+  radarWmo: {
+    63: "lluvia de ligera a moderada", 65: "lluvia de moderada a fuerte",
+    73: "nevada de ligera a moderada", 75: "nevada de moderada a fuerte",
+    81: "chubascos de ligeros a moderados", 82: "chubascos de moderados a fuertes"
+  },
 
   moonPhases: {
     new: "Luna Nueva",

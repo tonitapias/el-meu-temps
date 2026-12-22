@@ -352,6 +352,7 @@ export function useMapLifecycle({
         });
 
         map.addLayer({ id: Z_LAYERS.PIS_5_HIGH_ATMOS, type: 'background', paint: { 'background-color': 'transparent', 'background-opacity': 0 } });
+        map.addLayer({ id: Z_LAYERS.PIS_5A_RAIN_NOW, type: 'background', paint: { 'background-color': 'transparent', 'background-opacity': 0 } });
         map.addLayer({ id: Z_LAYERS.PIS_5B_LIGHTNING, type: 'background', paint: { 'background-color': 'transparent', 'background-opacity': 0 } });
 
         // Etiquetes vectorials de Mapbox (abans raster de CARTO, que ara

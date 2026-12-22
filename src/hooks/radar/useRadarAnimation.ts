@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect, RefObject, MutableRefObject } from 'react';
+import { useState, useRef, useCallback, useEffect, MutableRefObject } from 'react';
 import type { Map, RasterPaint } from 'mapbox-gl';
 import * as z from 'zod/mini';
 import {
@@ -31,6 +31,7 @@ import {
 } from '../../utils/radarPhysics';
 import type { AirmassTimelineState, GibsTimelineState, HdTimelineState, LightningTimelineState } from './useHdTimeline';
 import { RADAR_TILE_OPTIONS, sampleZoomForHost } from '../../utils/radarSampling';
+import type { RadarTimeline, RadarTimelineFrame } from '../../utils/radarTimeline';
 import { RADAR_SCHEME_DBZ, RADAR_SCHEME_NEXRAD, rainOverTempPaint } from '../../utils/surfaceTemperature';
 import { satProxyBase } from '../../services/satProxyBase';
 
@@ -43,8 +44,6 @@ interface UseRadarAnimationProps {
   mapRef: MutableRefObject<Map | null>;
   overlaysRef: MutableRefObject<Overlays>;
   currentFrameTimestampRef: MutableRefObject<number | null>;
-  timeDisplayRef: RefObject<HTMLSpanElement | null>;
-  formatTime: (ts?: number | null) => string;
   syncLighting: (timestampMs: number | null) => void;
   syncAtmosphere: () => void;
   styleReadyRef: MutableRefObject<boolean>;
@@ -208,13 +207,25 @@ const MAX_HD_FALLBACK_SEC = 3600;
 // de LibreWXR: vegeu useRadarData ("l'animació es veu sobreposada").
 const MAX_LIVE_RADAR_FRAMES = 6;
 
+// Reproduint, quant es veu cada fotograma. A «ara», on comença la projecció, i a l'últim, una mica més: si no, no es veu
+// on s'acaba el que ha passat, ni el final abans de tornar a començar.
+const FRAME_MS = 600;
+const FRAME_MS_NOW = 1200;
+const FRAME_MS_LAST = 1500;
+
+// Projecció (utils/radarTimeline.ts): mentre es veu, a sota hi ha la pluja d'ara en gris, per veure cap on va. És la
+// imatge «ara» amb una capa pròpia (la de la barra surt del FIFO quan s'avança per la projecció); les tessel·les són les
+// mateixes i el navegador ja les té.
+const RAIN_NOW_LAYER = 'rad-now-layer';
+const RAIN_NOW_SOURCE = 'rad-now-src';
+const RAIN_NOW_OPACITY = 0.5;
+const RAIN_NOW_PAINT: RasterPaint = { 'raster-saturation': -1, 'raster-brightness-min': 0.35 };
+
 export function useRadarAnimation({
   withoutGlobalCloudsRef,
   mapRef,
   overlaysRef,
   currentFrameTimestampRef,
-  timeDisplayRef,
-  formatTime,
   syncLighting,
   syncAtmosphere,
   styleReadyRef,
@@ -227,24 +238,28 @@ export function useRadarAnimation({
 }: UseRadarAnimationProps) {
 
   const [isPlaying, setIsPlaying] = useState(false);
-  const [framesCount, setFramesCount] = useState(0);
   const [currentFrameTimestamp, setCurrentFrameTimestamp] = useState<number | null>(null);
   // Per a la barra de temps (auditoria d'UX, segona volta, M6): l'índex del fotograma que es veu i les hores de tots.
   const [frameIndex, setFrameIndex] = useState(0);
   const [frameTimes, setFrameTimes] = useState<number[]>([]);
+  // L'última imatge mesurada («ara»): les de després són projecció.
+  const [nowIndex, setNowIndex] = useState(-1);
 
   const isPlayingRef = useRef<boolean>(false);
   const hostRef = useRef<string>('');
   // Línia temporal del reproductor: els timestamps dels fotogrames de radar,
   // en ordre. El camí de cada un (path) es busca a framesByTimeRef.
   const radarFramesRef = useRef<number[]>([]);
-  const framesByTimeRef = useRef<Record<number, RadarFrame>>({});
+  const framesByTimeRef = useRef<Record<number, RadarTimelineFrame>>({});
+  const nowIndexRef = useRef<number>(-1);
+  /** Hora de la imatge que hi ha a la capa de la pluja d'ara en gris, si existeix. */
+  const rainNowTimeRef = useRef<number | null>(null);
   const satFramesRef = useRef<RadarFrame[]>([]);
   const currentFrameIndexRef = useRef<number>(0);
 
   const loadedRadarIdsRef = useRef<Record<number, string>>({});
   const loadedSatIdsRef = useRef<Record<number, string>>({});
-  const animationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const animationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Ordre d'inserció dels timestamps de radar carregats (FIFO per al límit
   // MAX_LIVE_RADAR_FRAMES, vegeu ensureFrameLoaded).
@@ -280,7 +295,7 @@ export function useRadarAnimation({
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      if (animationTimerRef.current) clearInterval(animationTimerRef.current);
+      if (animationTimerRef.current) clearTimeout(animationTimerRef.current);
       loadedRadarIdsRef.current = {};
       loadedSatIdsRef.current = {};
       radarLoadOrderRef.current = [];
@@ -393,8 +408,9 @@ export function useRadarAnimation({
   // Capes de llamps d'un fotograma: les franges de MTG i la finestra
   // d'Amèrica (cap de les dues mentre no se sap la més nova o si la font no
   // està disponible).
+  // A la projecció, cap: els llamps no es projecten, i els d'ara no serien a sobre de la pluja que es veu.
   const lightningKeysFor = useCallback((frameTime: number | null | undefined): string[] => {
-    if (frameTime === null || frameTime === undefined) return [];
+    if (frameTime === null || frameTime === undefined || framesByTimeRef.current[frameTime]?.projected) return [];
     const keys: string[] = [];
     const mtg = lightningTimelineRef.current;
     if (mtg.status === 'ready' || mtg.status === 'failed') {
@@ -424,7 +440,7 @@ export function useRadarAnimation({
   }, [mapRef, lightningKeysFor, safeRemoveLayerAndSource]);
 
   // Només destrueix frames quan la pròpia API ens diu que ja han caducat en el temps
-  const cleanupExpiredLayers = useCallback((validRadarFrames: RadarFrame[], validSatFrames: RadarFrame[]) => {
+  const cleanupExpiredLayers = useCallback((validRadarFrames: ReadonlyArray<{ time: number }>, validSatFrames: RadarFrame[]) => {
     const map = mapRef.current;
     if (!map || !styleReadyRef.current) return;
 
@@ -494,7 +510,7 @@ export function useRadarAnimation({
         try {
           map.addSource(radSourceId, {
             type: 'raster',
-            tiles: [`${hostRef.current}${radarFrame.path}/512/{z}/{x}/{y}/${scheme}/${RADAR_TILE_OPTIONS}.png`],
+            tiles: [`${hostRef.current}${radarFrame.path}/512/{z}/{x}/{y}/${scheme}/${RADAR_TILE_OPTIONS}.png${radarFrame.query}`],
             tileSize: 512,
             // El servidor de RainViewer (si LibreWXR no ha donat dades) no
             // suporta el zoom 8: hi retorna una imatge d'error "Zoom Level
@@ -518,13 +534,15 @@ export function useRadarAnimation({
           loadedRadarIdsRef.current[frameTime] = radLayerId;
 
           // PERF/VRAM: mateix FIFO que a les agències HD — expulsa el frame
-          // més antic si superem el límit (mai el que acabem d'afegir).
+          // més antic si superem el límit (mai el que acabem d'afegir ni el
+          // que es veu: arrossegant la barra enrere podia ser el més antic).
           const order = radarLoadOrderRef.current;
           order.push(frameTime);
+          const shownTime = rFrames[currentFrameIndexRef.current];
           while (order.length > MAX_LIVE_RADAR_FRAMES) {
-            const oldestTs = order[0];
-            if (oldestTs === frameTime) break;
-            order.shift();
+            const victimIdx = order.findIndex((ts) => ts !== frameTime && ts !== shownTime);
+            if (victimIdx < 0) break;
+            const [oldestTs] = order.splice(victimIdx, 1);
             safeRemoveLayerAndSource(map, `rad-layer-${oldestTs}`, `rad-src-${oldestTs}`);
             delete loadedRadarIdsRef.current[oldestTs];
           }
@@ -716,8 +734,49 @@ export function useRadarAnimation({
     prevHdEnabledRef.current = perTrack(() => false);
     lightningLoadOrderRef.current = [];
     prevLightningEnabledRef.current = false;
+    rainNowTimeRef.current = null;
     lastTargetIdsRef.current = { radar: null, sat: null, hd: perTrack<string | null>(() => null), lightning: [] };
   }, []);
+
+  /** Crea, mostra o amaga la pluja d'ara en gris (RAIN_NOW_LAYER) segons el fotograma que es veu. */
+  const syncRainNow = useCallback((map: Map, index: number) => {
+    const nowTime = radarFramesRef.current[nowIndexRef.current];
+    const frame = nowTime !== undefined ? framesByTimeRef.current[nowTime] : undefined;
+    const hasProjection = nowIndexRef.current >= 0 && nowIndexRef.current < radarFramesRef.current.length - 1;
+    const wanted = hasProjection && overlaysRef.current.precip && index >= nowIndexRef.current;
+    if (rainNowTimeRef.current !== null && (!hasProjection || !overlaysRef.current.precip || rainNowTimeRef.current !== nowTime)) {
+      safeRemoveLayerAndSource(map, RAIN_NOW_LAYER, RAIN_NOW_SOURCE);
+      rainNowTimeRef.current = null;
+    }
+    const opacity = getRadOpacityExp(index > nowIndexRef.current ? RAIN_NOW_OPACITY : 0.000001);
+    // Es crea a «ara», invisible, perquè ja hi sigui en passar a la projecció.
+    if (wanted && frame && rainNowTimeRef.current === null && !map.getSource(RAIN_NOW_SOURCE)) {
+      try {
+        map.addSource(RAIN_NOW_SOURCE, {
+          type: 'raster',
+          tiles: [`${hostRef.current}${frame.path}/512/{z}/{x}/{y}/${RADAR_SCHEME_NEXRAD}/${RADAR_TILE_OPTIONS}.png`],
+          tileSize: 512,
+          maxzoom: sampleZoomForHost(hostRef.current)
+        });
+        map.addLayer({
+          id: RAIN_NOW_LAYER,
+          type: 'raster',
+          source: RAIN_NOW_SOURCE,
+          paint: {
+            ...RAIN_NOW_PAINT,
+            'raster-opacity': opacity,
+            'raster-opacity-transition': { duration: 0, delay: 0 },
+            'raster-fade-duration': 0
+          }
+        }, Z_LAYERS.PIS_5A_RAIN_NOW);
+        rainNowTimeRef.current = nowTime;
+      } catch (e) {
+        console.warn("[Zero Risk] Error afegint la pluja d'ara:", e);
+      }
+    } else if (rainNowTimeRef.current !== null && map.getLayer(RAIN_NOW_LAYER)) {
+      map.setPaintProperty(RAIN_NOW_LAYER, 'raster-opacity', opacity);
+    }
+  }, [overlaysRef, safeRemoveLayerAndSource]);
 
   const applyFrameVisibility = useCallback((index: number, animationTick: boolean = false) => {
     const map = mapRef.current;
@@ -774,9 +833,6 @@ export function useRadarAnimation({
       : undefined;
 
     if (currentFrameTime !== null && currentFrameTime !== undefined) {
-      if (timeDisplayRef.current) {
-         timeDisplayRef.current.textContent = formatTime(currentFrameTime);
-      }
       setCurrentFrameTimestamp(currentFrameTime);
       setFrameIndex(safeIndex);
       currentFrameTimestampRef.current = currentFrameTime;
@@ -815,6 +871,7 @@ export function useRadarAnimation({
       });
     }
     lastTargetIdsRef.current.radar = targetRadarId ?? null;
+    syncRainNow(map, safeIndex);
 
     if (satFramesRef.current.length > 0 && currentFrameTime !== null && currentFrameTime !== undefined) {
       let closestSatIdx = 0;
@@ -907,7 +964,7 @@ export function useRadarAnimation({
       });
     }
     lastTargetIdsRef.current.lightning = lightningIds;
-  }, [ensureFrameLoaded, formatTime, mapRef, overlaysRef, syncAtmosphere, syncLighting, currentFrameTimestampRef, timeDisplayRef, pruneHdAgency, pruneUnneededHd, pruneLightning, styleReadyRef, hdTargetFor, isHdReady, pickReadyHdKey, lightningKeysFor, withoutGlobalCloudsRef, safeRemoveLayerAndSource]);
+  }, [ensureFrameLoaded, mapRef, overlaysRef, syncAtmosphere, syncLighting, currentFrameTimestampRef, syncRainNow, pruneHdAgency, pruneUnneededHd, pruneLightning, styleReadyRef, hdTargetFor, isHdReady, pickReadyHdKey, lightningKeysFor, withoutGlobalCloudsRef, safeRemoveLayerAndSource]);
 
   // /hd/meteosat/latest o /hd/{goes|himawari}/latest han canviat (primera
   // resposta, franja nova o una altra capa): fora les capes que ja no toquen i
@@ -923,36 +980,48 @@ export function useRadarAnimation({
     applyFrameVisibility(currentFrameIndexRef.current);
   }, [pruneLightning, applyFrameVisibility]);
 
-  const injectLayersIntoMap = useCallback((parsedData: z.infer<typeof RainViewerResponseSchema>) => {
+  const injectLayersIntoMap = useCallback((parsedData: z.infer<typeof RainViewerResponseSchema>, timeline: RadarTimeline) => {
     const map = mapRef.current;
     if (!map) return;
 
-    const { host, radar, satellite } = parsedData;
+    const { host, satellite } = parsedData;
     // Si canvia el proveïdor (LibreWXR ⇄ RainViewer), fora totes les capes de
     // l'anterior: les claus són només el timestamp i, amb la mateixa hora, el
     // fotograma de l'altre quedaria amb l'altra paleta enmig de l'animació.
     const hostChanged = hostRef.current !== '' && hostRef.current !== host;
     hostRef.current = host;
 
-    const frames = (radar?.past || []).filter(f => f && f.time !== null);
+    // Una hora que era projecció i ara és mesurada (o una altra projecció) és una imatge nova: fora la capa d'abans.
+    const { frames } = timeline;
+    const previous = framesByTimeRef.current;
+    const unchanged = frames.filter((f) => previous[f.time]?.path === f.path && previous[f.time]?.query === f.query);
+    // Actualitzant amb el radar obert, qui mirava «ara» passa a la imatge nova, i qui mirava una altra hora s'hi queda.
+    const previousTime = radarFramesRef.current[currentFrameIndexRef.current];
+    const wasAtNow = previousTime === undefined || currentFrameIndexRef.current === nowIndexRef.current;
     framesByTimeRef.current = {};
-    frames.forEach((f) => { framesByTimeRef.current[f.time!] = f; });
-    const times = Object.keys(framesByTimeRef.current).map(Number).sort((a, b) => a - b);
+    frames.forEach((f) => { framesByTimeRef.current[f.time] = f; });
+    const times = frames.map((f) => f.time);
 
     const sFrames = (satellite?.infrared || []).filter(f => f && f.time !== null);
 
     radarFramesRef.current = times;
+    nowIndexRef.current = timeline.nowIndex;
     satFramesRef.current = sFrames;
-    setFramesCount(times.length);
     setFrameTimes(times);
+    setNowIndex(timeline.nowIndex);
 
-    cleanupExpiredLayers(hostChanged ? [] : frames, sFrames);
+    if (hostChanged && rainNowTimeRef.current !== null) {
+      safeRemoveLayerAndSource(map, RAIN_NOW_LAYER, RAIN_NOW_SOURCE);
+      rainNowTimeRef.current = null;
+    }
+    cleanupExpiredLayers(hostChanged ? [] : unchanged, sFrames);
     pruneUnneededHd();
     pruneLightning(false);
 
     if (times.length === 0) return;
 
-    const initialIdx = Math.max(0, times.length - 1);
+    const keptIdx = wasAtNow || hostChanged ? -1 : times.findIndex((time) => time >= previousTime);
+    const initialIdx = keptIdx >= 0 ? keptIdx : Math.max(0, timeline.nowIndex);
     currentFrameIndexRef.current = initialIdx;
 
     ensureFrameLoaded(initialIdx);
@@ -971,7 +1040,7 @@ export function useRadarAnimation({
         if (isMountedRef.current) applyFrameVisibility(currentFrameIndexRef.current);
       });
     }
-  }, [ensureFrameLoaded, applyFrameVisibility, cleanupExpiredLayers, pruneUnneededHd, pruneLightning, mapRef, styleReadyRef]);
+  }, [ensureFrameLoaded, applyFrameVisibility, cleanupExpiredLayers, pruneUnneededHd, pruneLightning, safeRemoveLayerAndSource, mapRef, styleReadyRef]);
 
   const togglePlay = useCallback(() => {
     if (radarFramesRef.current.length === 0) return;
@@ -980,8 +1049,10 @@ export function useRadarAnimation({
     isPlayingRef.current = nextPlayState;
 
     if (nextPlayState) {
-      currentFrameIndexRef.current = 0;
-      applyFrameVisibility(0);
+      // Des d'ara (o des del final), tot el recorregut; des d'una altra hora, continua des d'aquella.
+      const index = currentFrameIndexRef.current;
+      if (index === nowIndexRef.current || index >= radarFramesRef.current.length - 1) currentFrameIndexRef.current = 0;
+      applyFrameVisibility(currentFrameIndexRef.current);
     } else {
       applyFrameVisibility(currentFrameIndexRef.current);
     }
@@ -1012,29 +1083,33 @@ export function useRadarAnimation({
   }, [applyFrameVisibility]);
 
   const setAnimationActive = useCallback((active: boolean) => {
-    if (active && isPlayingRef.current && radarFramesRef.current.length > 0) {
-      if (animationTimerRef.current) clearInterval(animationTimerRef.current);
-      animationTimerRef.current = setInterval(() => {
+    if (animationTimerRef.current) clearTimeout(animationTimerRef.current);
+    animationTimerRef.current = null;
+    if (!active || !isPlayingRef.current || radarFramesRef.current.length === 0) return;
+    const scheduleNext = () => {
+      const index = currentFrameIndexRef.current;
+      const last = radarFramesRef.current.length - 1;
+      animationTimerRef.current = setTimeout(() => {
         if (!isMountedRef.current) return;
         const totalFrames = radarFramesRef.current.length;
         if (totalFrames === 0) return;
         const nextIndex = (currentFrameIndexRef.current + 1) % totalFrames;
         currentFrameIndexRef.current = nextIndex;
+        scheduleNext();
         applyFrameVisibility(nextIndex, true);
-      }, 600);
-    } else {
-      if (animationTimerRef.current) clearInterval(animationTimerRef.current);
-    }
+      }, index === last ? FRAME_MS_LAST : index === nowIndexRef.current ? FRAME_MS_NOW : FRAME_MS);
+    };
+    scheduleNext();
   }, [applyFrameVisibility]);
 
   return {
     isPlaying,
     pausePlayback,
     isPlayingRef,
-    framesCount,
     currentFrameTimestamp,
     frameIndex,
     frameTimes,
+    nowIndex,
     seekFrame,
     injectLayersIntoMap,
     togglePlay,

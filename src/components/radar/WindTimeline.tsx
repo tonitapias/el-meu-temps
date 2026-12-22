@@ -1,13 +1,16 @@
 // src/components/radar/WindTimeline.tsx
-// Barra de previsió del mapa de vent: les hores del model d'ara fins a uns sis dies, d'hora en hora els dos primers
-// dies i de tres en tres després (windTimelineSteps). La mateixa forma que els controls del radar
-// (RadarPlaybackControls): reproduir a l'esquerra, la targeta de l'hora al mig (s'hi arrossega el dit) i, a la
-// dreta, tornar a ara. Sense desenfocament de fons: les partícules es mouen per sota, i el navegador l'hauria de
-// tornar a calcular a cada fotograma.
-import { History, Pause, Play } from 'lucide-react';
-import { useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+// Barra de previsió del mapa de vent: les hores del model d'ara fins a uns sis dies, d'hora en hora els dos primers dies i
+// de tres en tres després (windTimelineSteps), amb el vent, les ratxes o el jet al mig del mapa a cada hora i els colors del mapa.
+import { useMemo } from 'react';
 import { useTranslation } from '../../i18n';
+import type { Language } from '../../translations';
 import { forecastDayLabel } from '../../utils/forecastDayLabel';
+import { getSafeLocale } from '../../utils/formatters';
+import { placeTime } from '../../utils/placeClock';
+import { diffDays, localDateOf, type ZoneCtx } from '../../utils/solar/solarTime';
+import { JET_LEGEND, JET_STOPS, WIND_STOPS, windRgb, type WindColorMode } from '../../utils/windField';
+import { labelWidth, type TimeBarLabel } from '../../utils/timeBarLabels';
+import { MapTimeBar, type TimeBarColumn, type TimeBarLayout } from './MapTimeBar';
 
 interface WindTimelineProps {
   /** Hores de la barra (segons Unix, en ordre). */
@@ -20,129 +23,82 @@ interface WindTimelineProps {
   loading: boolean;
   /** Ara (segons): per dir «avui» i «demà». */
   nowSec: number;
-  formatTime: (ts?: number | null) => string;
+  /** El fus del lloc consultat: les hores i els dies de la barra són els d'allà. */
+  zone: ZoneCtx;
+  mode: WindColorMode;
+  /** El vent al punt de la barra (useMapPoint) a cada hora (km/h); null si encara no se sap. */
+  placeWind: ReadonlyArray<number | null> | null;
+  /** Aquest punt és el lloc consultat, o el centre d'un mapa que s'ha mogut. */
+  atPlace: boolean;
+  /** El que diu el mapa en aquest punt, a l'hora que es veu (null mentre es llegeix): passa davant de la sèrie. */
+  shownWind?: number | null;
 }
 
-const dayStart = (sec: number) => {
-  const d = new Date(sec * 1000);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-};
+/** «Dc» i «Dc 23» (l'anglès posaria el número davant) d'una data «2026-12-23». */
+function weekday(date: string, lang: Language): string {
+  const name = new Date(`${date}T12:00:00Z`).toLocaleDateString(getSafeLocale(lang), { weekday: 'short', timeZone: 'UTC' }).replace(/\.$/, '');
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+const weekdayAndDay = (date: string, lang: Language) => `${weekday(date, lang)} ${Number(date.slice(8))}`;
 
-export function WindTimeline({ steps, index, onSeek, playing, onTogglePlay, loading, nowSec, formatTime }: WindTimelineProps) {
+// Columna sencera: vent i ratxes de 80 km/h, i el màxim de la llegenda del jet.
+const FULL_COLUMN_KMH = 80;
+const windColor = (kmh: number, mode: WindColorMode) => `rgb(${windRgb(kmh, mode === 'jet' ? JET_STOPS : WIND_STOPS).join(', ')})`;
+const windLevel = (kmh: number, mode: WindColorMode) => Math.max(0.08, Math.min(1, kmh / (mode === 'jet' ? JET_LEGEND.max : FULL_COLUMN_KMH)));
+
+export function WindTimeline({ steps, index, onSeek, playing, onTogglePlay, loading, nowSec, zone, mode, placeWind, atPlace, shownWind = null }: WindTimelineProps) {
   const { t, lang } = useTranslation();
-  const lastIndex = steps.length - 1;
-  const i = Math.max(0, Math.min(lastIndex, index));
+  const count = steps.length;
+  const i = Math.max(0, Math.min(count - 1, index));
   const sec = steps[i];
-  const canSeek = lastIndex > 0;
-  const progress = lastIndex > 0 ? (i / lastIndex) * 100 : 0;
 
-  // Avui, demà o el dia de la setmana («dl. 22»), en l'idioma de l'app i a l'hora del mòbil (com l'hora del radar).
-  const dayLabel = (s: number) => forecastDayLabel(s, nowSec, lang, t('today'), t('tomorrow'));
+  // On comença cada dia (la barra va per passos: els dos primers dies, d'hora en hora, hi ocupen més lloc).
+  const dates = useMemo(() => steps.map((step) => localDateOf(step * 1000, zone)), [steps, zone]);
+  const dayStarts = useMemo(() => dates.flatMap((date, k) => (k > 0 && date !== dates[k - 1] ? [k] : [])), [dates]);
 
-  // On comença cada dia, a la línia de baix (la barra va per passos, no per hores: els dos primers dies, d'hora en
-  // hora, hi ocupen més lloc que els de 3 en 3 h).
-  const dayTicks = useMemo(() => {
-    const ticks: number[] = [];
-    for (let k = 1; k < steps.length; k++) {
-      if (dayStart(steps[k]) !== dayStart(steps[k - 1])) ticks.push((k / (steps.length - 1)) * 100);
-    }
-    return ticks;
-  }, [steps]);
+  const columns = useMemo<TimeBarColumn[]>(() => steps.map((_, k) => {
+    const kmh = placeWind?.[k] ?? null;
+    return kmh === null ? null : { level: windLevel(kmh, mode), color: windColor(kmh, mode) };
+  }), [steps, placeWind, mode]);
 
-  // Arrossegar sobre la targeta, com a la del radar: amb esdeveniments de punter (a l'iPhone un input range només es
-  // mou pel polze). Per al teclat i el lector de pantalla, un input range natiu invisible.
-  const dragging = useRef(false);
-  const lastRequested = useRef<number | null>(null);
-  const seekAt = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const box = e.currentTarget.getBoundingClientRect();
-    if (box.width <= 0) return;
-    const ratio = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width));
-    const target = Math.round(ratio * lastIndex);
-    if (target === lastRequested.current) return;
-    lastRequested.current = target;
-    onSeek(target);
-  };
-  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!canSeek || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    dragging.current = true;
-    lastRequested.current = null;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    seekAt(e);
-  };
-  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => { if (dragging.current) seekAt(e); };
-  const endDrag = () => { dragging.current = false; };
+  const labelsFor = ({ trackPx }: TimeBarLayout): TimeBarLabel[] => [0, ...dayStarts].flatMap((from, d): TimeBarLabel[] => {
+    const to = dayStarts[d] ?? count;
+    const room = ((to - from) / count) * trackPx - 3;
+    const names = d === 0 ? [t('today'), weekday(dates[from], lang)] : [weekdayAndDay(dates[from], lang), weekday(dates[from], lang)];
+    const text = names.find((name) => labelWidth(name) <= room);
+    return text ? [{ text, at: (from + to) / 2 / count, anchor: 'middle', tone: i >= from && i < to ? 'active' : 'plain' }] : [];
+  });
 
-  const day = sec === undefined ? '' : dayLabel(sec);
-  const time = sec === undefined ? '--:--' : formatTime(sec);
+  // «Demà · dc 23»: el dia de la setmana també, perquè les etiquetes de la pista en diuen així.
+  const day = sec === undefined ? '' : forecastDayLabel(sec, nowSec, lang, t('today'), t('tomorrow'), zone);
+  const daysAhead = sec === undefined ? 0 : diffDays(localDateOf(nowSec * 1000, zone), dates[i]);
+  const shortDay = sec === undefined ? '' : weekdayAndDay(dates[i], lang);
+  const tag = daysAhead === 0 ? { text: day } : { text: daysAhead === 1 ? `${day} · ${shortDay}` : shortDay, short: shortDay };
+
+  const kmh = shownWind ?? placeWind?.[i] ?? null;
+  const value = kmh === null ? null : { text: `${Math.round(kmh)} km/h`, color: windColor(kmh, mode) };
+  const time = placeTime(sec, zone);
 
   return (
-    <div data-testid="wind-timeline" className="absolute bottom-[max(env(safe-area-inset-bottom,24px),24px)] left-1/2 -translate-x-1/2 z-[1000] w-[94%] sm:w-[450px] flex items-center justify-between gap-3 pointer-events-none">
-      <button
-        type="button"
-        onClick={onTogglePlay}
-        disabled={!canSeek}
-        className={`pointer-events-auto flex items-center justify-center w-16 h-16 rounded-2xl transition-colors duration-300 shrink-0 active:scale-95 border shadow-[0_8px_32px_rgba(0,0,0,0.6)] ${playing ? 'bg-[#050810]/90 border-white/20 text-emerald-300 shadow-[inset_0_0_15px_rgba(16,185,129,0.15)]' : 'bg-emerald-500 border-emerald-400/50 text-black shadow-[0_0_20px_rgba(16,185,129,0.35)]'} disabled:opacity-30 disabled:cursor-not-allowed`}
-        aria-label={playing ? t('btnPause') : t('btnPlay')}
-      >
-        {playing ? <Pause className="w-7 h-7 fill-current" /> : <Play className="w-7 h-7 fill-current ml-1.5" />}
-      </button>
-
-      <div
-        data-testid="wind-scrubber"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-        className={`pointer-events-auto relative flex flex-col flex-1 min-w-0 items-center justify-center h-16 bg-[#050810]/85 border border-white/15 rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.6)] px-4 ring-1 ring-white/5 select-none overflow-hidden ${canSeek ? 'cursor-ew-resize touch-none pb-3' : ''}`}
-      >
-        {canSeek && (
-          <>
-            <input
-              type="range"
-              min={0}
-              max={lastIndex}
-              step={1}
-              value={i}
-              onChange={(e) => onSeek(Number(e.target.value))}
-              aria-label={t('windTimeline')}
-              aria-valuetext={`${day}, ${time}`}
-              data-testid="wind-timeline-input"
-              className="peer sr-only"
-            />
-            <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-2xl peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-emerald-400/80" />
-          </>
-        )}
-        <span className="block max-w-full truncate whitespace-nowrap leading-none text-[10px] text-emerald-300 font-mono font-black uppercase tracking-[0.12em] mb-1">
-          {day}
-        </span>
-        <div className="flex items-center gap-3 max-w-full leading-none">
-          {/* Ple, l'hora ja es veu; buit, encara es llegeix. */}
-          <span aria-hidden="true" className={`shrink-0 h-2.5 w-2.5 rounded-full border-2 transition-colors ${loading ? 'border-emerald-400/70 bg-transparent' : 'border-emerald-400 bg-emerald-400'}`} />
-          <span className={`whitespace-nowrap leading-none font-mono font-black text-2xl tracking-tighter tabular-nums transition-opacity ${loading ? 'text-white/60' : 'text-white'}`}>
-            {time}
-          </span>
-        </div>
-        {canSeek && (
-          <span aria-hidden="true" data-testid="wind-progress" className="pointer-events-none absolute left-4 right-4 bottom-1.5 h-1 rounded-full bg-white/15">
-            {dayTicks.map((left) => (
-              <span key={left} className="absolute -top-1 h-3 w-px bg-white/35" style={{ left: `${left}%` }} />
-            ))}
-            <span className="absolute inset-y-0 left-0 rounded-full bg-emerald-400/80" style={{ width: `${progress}%` }} />
-            <span className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-300 shadow-[0_0_6px_rgba(52,211,153,0.8)]" style={{ left: `${progress}%` }} />
-          </span>
-        )}
-      </div>
-
-      <button
-        type="button"
-        onClick={() => onSeek(0)}
-        disabled={i === 0}
-        className="pointer-events-auto flex items-center justify-center w-16 h-16 rounded-2xl bg-[#050810]/80 hover:bg-[#050810]/95 border border-white/15 text-slate-200 hover:text-emerald-300 transition-colors duration-300 active:scale-95 shrink-0 shadow-[0_8px_32px_rgba(0,0,0,0.6)] disabled:opacity-30 disabled:cursor-not-allowed"
-        title={t('windNow')}
-        aria-label={t('windNow')}
-      >
-        <History className="w-6 h-6" />
-      </button>
-    </div>
+    <MapTimeBar
+      kind="wind"
+      count={count}
+      index={i}
+      onSeek={onSeek}
+      playing={playing}
+      onTogglePlay={onTogglePlay}
+      time={time}
+      pending={loading}
+      tag={tag}
+      value={value}
+      valueCaption={t(atPlace ? 'timeBarHere' : 'timeBarCenter')}
+      columns={columns}
+      joined
+      dayStarts={dayStarts}
+      labelsFor={labelsFor}
+      sliderLabel={t('windTimeline')}
+      sliderValue={[day, time, ...(value ? [t(atPlace ? 'timeBarHereValue' : 'timeBarCenterValue', { value: value.text })] : [])].join(', ')}
+      nowIndex={0}
+    />
   );
 }

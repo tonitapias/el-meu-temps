@@ -10,6 +10,7 @@ import { resetSatProxyBase, SAT_PROXY_FALLBACK_URL, SAT_PROXY_PRIMARY_URL } from
 import { WORKER_RECHECK_MIN_MS } from '../services/workerBase';
 import { CLOUD_RECHECK_MS } from '../hooks/radar/useCloudSatellite';
 import { TRANSLATIONS } from '../translations';
+import { placeZone } from '../utils/placeClock';
 
 // Els textos que veu l'usuari, en català (l'idioma per defecte del radar, src/i18n.ts).
 const CA = TRANSLATIONS.ca;
@@ -122,20 +123,24 @@ vi.mock('mapbox-gl', () => {
 // LibreWXR "encallat" (useRadarSources): sense tessel·les reals a jsdom, el
 // canvi entre la primera i l'última imatge el dona la prova. Per defecte, no
 // es pot mesurar (null): LibreWXR.
+const tilePixels = vi.hoisted(() => ({ read: null as ((url: string) => [number, number, number, number]) | null }));
 const frameChange = vi.hoisted(() => ({ byHost: {} as Record<string, { wet: number; changed: number } | null> }));
 // El mapa de vent té els seus tests (utils/windField.test.ts); aquí només compta que la pestanya canviï el mapa.
 const windProbe = vi.hoisted(() => ({
   state: 'off' as 'off' | 'loading' | 'ready' | 'error',
+  readyAtSec: null as number | null,
   sampleAt: vi.fn(async (_lat: number, _lon: number) => null as unknown)
 }));
 vi.mock('../hooks/radar/useWindField', () => ({
-  useWindField: () => ({ state: windProbe.state, label: null, validSec: null, readyAtSec: null, sampleAt: windProbe.sampleAt }),
+  useWindField: () => ({ state: windProbe.state, label: null, validSec: null, readyAtSec: windProbe.readyAtSec, chain: null, sampleAt: windProbe.sampleAt }),
   useWindTimeline: (_enabled: boolean, nowSec: number) => [nowSec]
 }));
 
 vi.mock('../utils/radarSampling', async (orig) => ({
   ...(await orig<typeof import('../utils/radarSampling')>()),
-  measureFrameChange: vi.fn(async (source: { host: string }) => frameChange.byHost[source.host] ?? null)
+  measureFrameChange: vi.fn(async (source: { host: string }) => frameChange.byHost[source.host] ?? null),
+  // La pluja que llegeix la barra, per tessel·la (jsdom no en pot descodificar cap): per defecte, no es pot llegir.
+  fetchTilePixel: vi.fn(async (url: string) => (tilePixels.read ? tilePixels.read(url) : null))
 }));
 
 // Dades sintètiques amb la forma de weather-maps.json: radar cada 10 min i
@@ -220,9 +225,18 @@ const hd = async (sat: 'Meteosat' | 'GOES' | 'Himawari') => {
   const name = new RegExp(`^${sat}`);
   if (screen.getByRole('radio', { name }).getAttribute('aria-checked') !== 'true') await press('radio', name);
 };
+// Les imatges noves entren soles amb el radar obert: s'avança el rellotge més enllà de la memòria de useRadarData i es torna
+// a l'app. El rellotge no torna enrere entre proves: la memòria és del mòdul.
+let clockAheadMs = 0;
+const realNow = Date.now.bind(Date);
+const refreshRadar = async (aheadMs = 6 * 60_000) => {
+  clockAheadMs += aheadMs;
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await sleep(40); });
+};
 const layer = (m: FakeMapInstance, id: string) => m.layers.find((l) => l.id === id);
 
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockImplementation(() => realNow() + clockAheadMs);
   (globalThis as unknown as { __radarTestMaps: FakeMapInstance[] }).__radarTestMaps = [];
   // Les capes triades es desen (radarLayerPrefs): cada prova comença de zero.
   window.localStorage.clear();
@@ -537,6 +551,92 @@ describe('RadarMap', () => {
     windProbe.sampleAt.mockReset();
   });
 
+  it('la barra del vent diu, al lloc, el mateix que el mapa; mentre es llegeix una altra hora, no hi deixa la d\'abans', async () => {
+    const props = { lat: 41.4, lon: 2.17, windOpenedAtSec: 0, showLayerMenu: false, setShowLayerMenu: () => {}, view: 'wind' as const };
+    windProbe.sampleAt.mockImplementation(async () => ({ kind: 'wind', kmh: 11.2, fromDeg: 20, gust: false, label: 'AROME', validSec: T0 }));
+    windProbe.readyAtSec = T0;
+    try {
+      const { rerender } = render(<RadarMap {...props} />);
+      await act(async () => { maps()[maps().length - 1].emit('load'); await sleep(20); });
+      expect(windProbe.sampleAt).toHaveBeenCalledWith(41.4, 2.17);
+      expect(screen.getByTestId('wind-timeline')).toHaveTextContent('11 km/h');
+      windProbe.readyAtSec = null;
+      rerender(<RadarMap {...props} />);
+      expect(screen.getByTestId('wind-timeline')).not.toHaveTextContent('km/h');
+    } finally {
+      windProbe.readyAtSec = null;
+      windProbe.sampleAt.mockReset();
+    }
+  });
+
+  // L'usuari, 22-12-2026: «si mous el mapa i fas anar l'animació sempre et posa les dades de on has consultat primer».
+  it('en moure el mapa, la barra del radar llegeix la pluja del centre, i en tornar-hi la del lloc consultat', async () => {
+    // Plou (35 dBZ: el gris 67 de la tessel·la de valors) només a la tessel·la 7/64/47, la de Barcelona; a la d'Eivissa, no.
+    tilePixels.read = (url) => (url.includes('/512/7/64/47/') ? [67, 67, 67, 255] : [0, 0, 0, 0]);
+    try {
+      const map = await mountRadar();
+      const value = () => screen.getByRole('slider', { name: CA.radarTimeline }).getAttribute('aria-valuetext');
+      await act(async () => { await sleep(350); });
+      expect(value()).toMatch(/al lloc, uns 5,6 mm\/h$/);
+      const move = async (lng: number, lat: number) => {
+        map.center = { lng, lat };
+        await act(async () => { map.emit('moveend'); await sleep(400); });
+      };
+      await move(1.43, 38.91);
+      expect(value()).toMatch(/al centre del mapa, Sec$/);
+      // Reproduint, segueix sent el centre.
+      await act(async () => { fireEvent.click(screen.getByLabelText(CA.btnPlay)); await sleep(700); });
+      expect(value()).toMatch(/al centre del mapa, Sec$/);
+      await act(async () => { fireEvent.click(screen.getByLabelText(CA.btnPause)); });
+      await move(2.17, 41.4);
+      expect(value()).toMatch(/al lloc, uns [\d,]+ mm\/h$/);
+    } finally {
+      tilePixels.read = null;
+    }
+  }, 20000);
+
+  it('totes les hores del mapa són les del lloc consultat', async () => {
+    const chicago = placeZone('America/Chicago', -18000), utc = placeZone('UTC', 0);
+    const props = { lat: 34.73, lon: -92.23, windOpenedAtSec: T0, showLayerMenu: false, setShowLayerMenu: () => {} };
+    const { rerender } = render(<RadarMap {...props} view="radar" zone={chicago} />);
+    await act(async () => { maps()[maps().length - 1].emit('load'); await sleep(50); });
+    const radarHour = () => screen.getByRole('slider', { name: CA.radarTimeline }).getAttribute('aria-valuetext')?.slice(0, 5) ?? '';
+    const [hour, minute] = radarHour().split(':').map(Number);
+    rerender(<RadarMap {...props} view="radar" zone={utc} />);
+    // L'octubre, a Little Rock són 5 h menys que a UTC.
+    expect(radarHour()).toBe(`${String((hour + 5) % 24).padStart(2, '0')}:${String(minute).padStart(2, '0')}`);
+    // El vent s'obre a les 20:10 UTC: les 15:10 d'allà, i a Tòquio les 05:10 de l'endemà, que hi és «avui».
+    for (const [zone, time] of [[utc, '20:10'], [chicago, '15:10'], [placeZone('Asia/Tokyo', 32400), '05:10']] as const) {
+      rerender(<RadarMap {...props} view="wind" zone={zone} />);
+      expect(screen.getByTestId('wind-timeline')).toHaveTextContent(`${time}${CA.today}`);
+    }
+  });
+
+  it('en moure el mapa de vent, la barra diu el vent del centre; no el demana fins que s\'atura', async () => {
+    windProbe.sampleAt.mockImplementation(async (lat: number) => ({
+      kind: 'wind', kmh: lat > 40 ? 11 : 27, fromDeg: 20, gust: false, label: 'AROME', validSec: T0
+    }));
+    windProbe.readyAtSec = T0;
+    try {
+      render(<RadarMap lat={41.4} lon={2.17} windOpenedAtSec={0} showLayerMenu={false} setShowLayerMenu={() => {}} view="wind" />);
+      const map = maps()[maps().length - 1];
+      await act(async () => { map.emit('load'); await sleep(350); });
+      expect(screen.getByTestId('wind-timeline')).toHaveTextContent('11 km/h');
+      windProbe.sampleAt.mockClear();
+      map.center = { lng: 1.9, lat: 40.2 };
+      await act(async () => { map.emit('moveend'); await sleep(50); map.emit('movestart'); await sleep(350); });
+      expect(windProbe.sampleAt).not.toHaveBeenCalled();
+      map.center = { lng: 1.43, lat: 38.91 };
+      await act(async () => { map.emit('moveend'); await sleep(400); });
+      expect(windProbe.sampleAt).toHaveBeenCalledTimes(1);
+      expect(windProbe.sampleAt).toHaveBeenCalledWith(38.91, 1.43);
+      expect(screen.getByTestId('wind-timeline')).toHaveTextContent('27 km/h');
+    } finally {
+      windProbe.readyAtSec = null;
+      windProbe.sampleAt.mockReset();
+    }
+  });
+
   it('al mapa de vent, si la càrrega dura, a dalt diu «Carregant el vent…» (o les ratxes) fins que ja es veu', async () => {
     const props = { lat: 41.4, lon: 2.17, windOpenedAtSec: 0, showLayerMenu: false, setShowLayerMenu: () => {} };
     windProbe.state = 'loading';
@@ -743,8 +843,8 @@ describe('RadarMap', () => {
   it('Meteosat HD funciona encara que LibreWXR no doni frames de satèl·lit', async () => {
     libreWxr = { ...LIBREWXR, satellite: { infrared: [] } };
     const map = await mountRadar();
-    // useRadarData desa les dades 5 min a nivell de mòdul: refresc forçat.
-    await act(async () => { fireEvent.click(screen.getByLabelText(CA.btnRefresh)); await sleep(30); });
+    // useRadarData desa les dades 5 min a nivell de mòdul.
+    await refreshRadar();
     await hd('Meteosat');
     expect(ids(map, 'sat-layer-')).toEqual([]);
     expect(hdTargets(map)).toEqual([`hd-meteosat-layer-mtg-${MTG_LATEST}`]);
@@ -846,7 +946,7 @@ describe('RadarMap', () => {
     const tiles = () => [...map.sources.entries()]
       .filter(([id]) => id.startsWith('rad-'))
       .map(([, src]) => src as { tiles: string[]; maxzoom: number });
-    const refresh = async () => { await act(async () => { fireEvent.click(screen.getByLabelText(CA.btnRefresh)); await sleep(30); }); };
+    const refresh = refreshRadar;
 
     expect(tiles().length).toBeGreaterThan(0);
     expect(tiles().every((s) => s.tiles[0].startsWith('https://api.librewxr.net/') && s.maxzoom === 8)).toBe(true);
@@ -877,7 +977,7 @@ describe('RadarMap', () => {
     libreWxr = { ...LIBREWXR, radar: { past: LIBREWXR.radar.past.slice(1), nowcast: [] } };
     const map = renderRadar();
     await act(async () => { map.emit('load'); await sleep(30); });
-    await act(async () => { fireEvent.click(screen.getByLabelText(CA.btnRefresh)); await sleep(30); });
+    await refreshRadar();
 
     const radar = [...map.sources.entries()].filter(([id]) => id.startsWith('rad-')).map(([, s]) => (s as { tiles: string[] }).tiles[0]);
     expect(radar.length).toBeGreaterThan(0);
@@ -892,8 +992,130 @@ describe('RadarMap', () => {
     expect(map.errors).toEqual([]);
   });
 
+  describe('la projecció', () => {
+    // L'última imatge és de fa 2 minuts i LibreWXR hi afegeix 30 minuts de projecció.
+    const live = (endSec: number, nowcast: number, past = 12): typeof LIBREWXR => ({
+      ...LIBREWXR,
+      radar: {
+        past: Array.from({ length: past }, (_, i) => endSec - (past - 1 - i) * 600).map((time) => ({ time, path: `/v2/radar/${time}` })),
+        nowcast: Array.from({ length: nowcast }, (_, i) => endSec + (i + 1) * 600).map((time) => ({ time, path: `/v2/radar/${time}` }))
+      } as typeof LIBREWXR.radar
+    });
+    const lastImage = () => Math.floor(Date.now() / 1000) - 120;
+    const tileOf = (m: FakeMapInstance, id: string) => (m.sources.get(id) as { tiles: string[] } | undefined)?.tiles[0];
+    const slider = () => screen.getByRole('slider', { name: CA.radarTimeline });
+    const seek = async (index: number) => { await act(async () => { fireEvent.change(slider(), { target: { value: String(index) } }); await sleep(20); }); };
+    const mountLive = async (nowcast = 3) => {
+      // Cap dada desada d'una altra prova.
+      clockAheadMs += 20 * 60_000;
+      const end = lastImage();
+      libreWxr = live(end, nowcast);
+      const map = await mountRadar();
+      return { map, end };
+    };
+    afterEach(async () => {
+      libreWxr = LIBREWXR;
+      clockAheadMs += 20 * 60_000;
+    });
+
+    it('s\'obre a la imatge d\'ara, no al final de la projecció', async () => {
+      const { map, end } = await mountLive();
+      expect(slider()).toHaveAttribute('max', '14');
+      expect(slider()).toHaveValue('11');
+      expect(radarFrame(map)).toBe(end);
+      expect(screen.queryByTestId('radar-projection')).toBeNull();
+      expect(map.errors).toEqual([]);
+    });
+
+    it('en una hora projectada ho diu, i a sota hi deixa la pluja d\'ara en gris', async () => {
+      const { map, end } = await mountLive();
+      await seek(13);
+      expect(screen.getByTestId('radar-projection')).toHaveTextContent('PROJECCIÓ +20 MIN');
+      expect(radarFrame(map)).toBe(end + 1200);
+      // La projecció, amb una adreça pròpia: LibreWXR serveix la imatge mesurada d'aquella hora a la mateixa.
+      expect(tileOf(map, `rad-src-${end + 1200}`)).toMatch(new RegExp(`/${end + 1200}/.*\\.png\\?p=${end}$`));
+      const grey = layer(map, 'rad-now-layer')!;
+      expect(tileOf(map, 'rad-now-src')).toContain(`/v2/radar/${end}/`);
+      expect(tileOf(map, 'rad-now-src')).not.toContain('?p=');
+      expect(grey.paint['raster-saturation']).toBe(-1);
+      expect(opacityAtZoom3(grey)).toBeGreaterThan(0.2);
+      const order = map.layers.map((l) => l.id);
+      expect(order.indexOf('rad-now-layer')).toBeLessThan(order.indexOf(`rad-layer-${end + 1200}`));
+
+      // Tornar a ara: el gris s'amaga i l'avís desapareix.
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: CA.timeBarBackToNow })); await sleep(20); });
+      expect(slider()).toHaveValue('11');
+      expect(opacityAtZoom3(layer(map, 'rad-now-layer')!)).toBeLessThan(0.01);
+      expect(screen.queryByTestId('radar-projection')).toBeNull();
+      expect(map.errors).toEqual([]);
+    });
+
+    it('sense la capa de pluja, tampoc la grisa', async () => {
+      const { map } = await mountLive();
+      await seek(13);
+      await press('button', /^Pluja/);
+      expect(layer(map, 'rad-now-layer')).toBeUndefined();
+      expect(screen.getByTestId('radar-projection')).not.toHaveTextContent(CA.radarProjectionGrey);
+      await press('button', /^Pluja/);
+      expect(layer(map, 'rad-now-layer')).toBeDefined();
+      expect(map.errors).toEqual([]);
+    });
+
+    it('les imatges noves entren soles: qui mira ara passa a la nova, i la projectada d\'aquella hora es canvia per la mesurada', async () => {
+      const { map, end } = await mountLive();
+      await seek(12);
+      expect(tileOf(map, `rad-src-${end + 600}`)).toContain(`?p=${end}`);
+      await seek(11);
+      libreWxr = live(end + 600, 3);
+      await refreshRadar(11 * 60_000);
+      expect(radarFrame(map)).toBe(end + 600);
+      expect(slider()).toHaveValue('11');
+      expect(tileOf(map, `rad-src-${end + 600}`)).toMatch(/\.png$/);
+      expect(map.errors).toEqual([]);
+    });
+
+    it('qui mira una altra hora s\'hi queda quan entra la imatge nova', async () => {
+      const { map, end } = await mountLive();
+      await seek(6);
+      libreWxr = live(end + 600, 3);
+      await refreshRadar(11 * 60_000);
+      expect(radarFrame(map)).toBe(end - 5 * 600);
+      expect(slider()).toHaveValue('5');
+    });
+
+    it('si LibreWXR falla un moment i la seva imatge encara és d\'ara, el mapa no salta a RainViewer', async () => {
+      const { map, end } = await mountLive();
+      libreWxr = 'fail';
+      await refreshRadar(11 * 60_000);
+      expect(tileOf(map, `rad-src-${end}`)).toContain('api.librewxr.net');
+      expect([...map.sources.values()].some((src) => JSON.stringify(src).includes('rainviewer'))).toBe(false);
+      expect(screen.queryByText(CA.errRadarDown)).toBeNull();
+    });
+
+    it('amb l\'última imatge de fa més d\'un quart, no hi ha projecció ni «ara»', async () => {
+      clockAheadMs += 20 * 60_000;
+      libreWxr = live(lastImage() - 20 * 60, 3);
+      await mountRadar();
+      expect(slider()).toHaveAttribute('max', '11');
+      expect(slider().getAttribute('aria-valuetext')).toMatch(/fa 22 min/);
+    });
+
+    it('reproduint des d\'ara, comença pel principi i arriba a la projecció', async () => {
+      clockAheadMs += 20 * 60_000;
+      const end = lastImage();
+      libreWxr = live(end, 1, 2);
+      const map = await mountRadar();
+      await act(async () => { fireEvent.click(screen.getByLabelText(CA.btnPlay)); await sleep(20); });
+      expect(radarFrame(map)).toBe(end - 600);
+      const seen = await observeFrames(map, (m) => m.size === 3);
+      expect([...seen.keys()]).toEqual([end - 600, end, end + 600]);
+      expect(screen.getByTestId('radar-projection')).toHaveTextContent('+10');
+      expect(map.errors).toEqual([]);
+    }, 20000);
+  });
+
   describe("d'on surten els «Núvols»", () => {
-    const refresh = async () => { await act(async () => { fireEvent.click(screen.getByLabelText(CA.btnRefresh)); await sleep(40); }); };
+    const refresh = refreshRadar;
     const saved = () => JSON.parse(window.localStorage.getItem('meteoai_radar_layers')!);
     const cameraMoves = (m: FakeMapInstance) => m.flights.filter((f) => 'zoom' in f || 'pitch' in f);
     const askedTiles = (part: string) => vi.mocked(globalThis.fetch).mock.calls.map(([u]) => String(u)).filter((u) => u.includes(part));

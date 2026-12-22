@@ -1,5 +1,5 @@
 // RadarModal.tsx
-import { useState, useEffect, useCallback, useRef, useId } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, useId } from 'react';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useAfterFirstPaint } from '../hooks/useAfterFirstPaint';
 import { afterNextPaint } from '../utils/afterNextPaint';
@@ -9,17 +9,22 @@ import RadarMap, { type RadarMapView } from './RadarMap';
 import { RadarViewTabs, RadarViewTitle } from './radar/RadarViewTabs';
 import { useMinWidth } from './solar/useMinWidth';
 import { pushHistoryLevel, removeHistoryLevel } from '../hooks/useModalHistory';
+import { placeZone } from '../utils/placeClock';
 
 interface RadarModalProps {
   lat: number;
   lon: number;
   /** Amb quin mapa s'obre: el botó Radar o el botó Vent de la barra de pestanyes. */
   initialView?: RadarMapView;
+  /** El fus del lloc, com el dona Open-Meteo: les hores del mapa són les d'allà. */
+  timezone?: unknown;
+  utcOffsetSec?: unknown;
   onClose: () => void;
 }
 
-export default function RadarModal({ lat, lon, initialView = 'radar', onClose }: RadarModalProps) {
+export default function RadarModal({ lat, lon, initialView = 'radar', timezone, utcOffsetSec, onClose }: RadarModalProps) {
   const { t } = useTranslation();
+  const zone = useMemo(() => placeZone(timezone, utcOffsetSec), [timezone, utcOffsetSec]);
   
   const [activeView, setActiveView] = useState<RadarMapView>(initialView);
   // Per sota de 360 px la barra de pestanyes no té botó Vent (no hi cap): aquí dins hi ha les pestanyes Radar i Vent,
@@ -31,6 +36,8 @@ export default function RadarModal({ lat, lon, initialView = 'radar', onClose }:
     if (view === 'wind') setWindOpenedAtSec(Date.now() / 1000);
     setActiveView(view);
   }, []);
+  // La projecció que hi ha al radar (0, cap): la capçalera ho diu.
+  const [projectionMinutes, setProjectionMinutes] = useState(0);
   const panelId = useId();
   const tabIdPrefix = useId();
   const onCloseRef = useRef(onClose);
@@ -188,7 +195,7 @@ export default function RadarModal({ lat, lon, initialView = 'radar', onClose }:
               <RadarViewTabs view={activeView} onChange={changeView} panelId={panelId} idPrefix={tabIdPrefix} />
             </>
           ) : (
-            <RadarViewTitle view={activeView} id="radar-modal-title" />
+            <RadarViewTitle view={activeView} projectionMinutes={projectionMinutes} id="radar-modal-title" />
           )}
           <button
             type="button"
@@ -218,6 +225,8 @@ export default function RadarModal({ lat, lon, initialView = 'radar', onClose }:
                  windOpenedAtSec={windOpenedAtSec}
                  showLayerMenu={showLayerMenu}
                  setShowLayerMenu={setShowLayerMenu}
+                 onProjectionChange={setProjectionMinutes}
+                 zone={zone}
                />
              )}
           </div>

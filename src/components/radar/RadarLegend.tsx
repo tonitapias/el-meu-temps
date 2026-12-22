@@ -1,7 +1,8 @@
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, CloudRain, Gauge, Snowflake, Thermometer, Wind, Zap } from 'lucide-react';
 import { useTranslation } from '../../i18n';
-import { RAIN_OVER_TEMP_LEGEND_COLORS, TEMP_LEGEND, surfaceTempLegendGradient, type TempLevel } from '../../utils/surfaceTemperature';
+import { TEMP_LEGEND, surfaceTempLegendGradient, type TempLevel } from '../../utils/surfaceTemperature';
+import { rainLegendColors, type RadarPalette } from '../../utils/rainPalette';
 import { JET_HPA, JET_LEGEND, jetLegendGradient, windLegendGradient, type WindColorMode } from '../../utils/windField';
 
 // Temperatura: la paleta absoluta de temperatures de l'app, contínua (utils/surfaceTemperature.ts); a 850 hPa, els
@@ -24,25 +25,6 @@ const JET_GRADIENT = jetLegendGradient(JET_LEGEND.min, JET_LEGEND.max);
 // sempre plegada, també a l'ordinador (decisió de l'usuari, 11-11): no es
 // desa si es deixa oberta.
 
-// Precipitació: escala 6 de RainViewer/LibreWXR (NEXRAD Level III), un color
-// cada 5 dBZ de 5 a 65 (taula oficial rainviewer_api_colors_table.csv). Les
-// tessel·les van sense l'opció de neu (RADAR_TILE_OPTIONS): la neu surt amb
-// els mateixos colors segons la intensitat, i per això la fila diu "Pluja o
-// neu". Amb la neu activada, la neu moderada tenia el blau de la pluja feble.
-const RAIN_LEGEND_COLORS = [
-  '#00efe7', '#009cf7', '#0000f7', '#00ff00', '#03b703', '#087305', '#ffff00',
-  '#ecce00', '#fe9300', '#ff0000', '#bd0000', '#d70065', '#fe00fe'
-];
-// RainViewer (si LibreWXR no respon, no envia imatges o és encallat, vegeu useRadarSources) no
-// fa cas de l'esquema i pinta sempre la seva paleta "Universal Blue": els
-// mateixos passos de 5 a 65 dBZ de la seva taula (comprovats sobre tessel·les
-// reals el 2026-11-12: la plugim beix de 10 dBZ i els blaus de 15 i 24 dBZ).
-// Amb la temperatura en superfície, la pluja de LibreWXR va amb la rampa de
-// sobre la temperatura (RAIN_OVER_TEMP_LEGEND_COLORS, utils/surfaceTemperature.ts).
-const RAINVIEWER_LEGEND_COLORS = [
-  '#928871', '#cec087', '#88ddee', '#00a3e0', '#0077aa', '#005588', '#ffee00',
-  '#ffaa00', '#ff4400', '#c10000', '#ffaaff', '#ff77ff', '#ffffff'
-];
 // Llamps: els mateixos colors recolorats de la capa (LIGHTNING_PAINT i
 // AMERICAS_LIGHTNING_PAINT a useRadarAnimation). Sense xifres: MTG compta
 // llamps per píxel en 5 min i nowCOAST, la densitat en 15 min.
@@ -86,7 +68,7 @@ interface RadarLegendProps {
   showPrecip: boolean;
   showLightning: boolean;
   /** Paleta de la font de radar que dibuixa el mapa. */
-  palette?: 'nexrad' | 'rainviewer' | 'overTemperature';
+  palette?: RadarPalette;
   /** Aire fred en alçada (Airmass) actiu. */
   showAirmass?: boolean;
   /** Hora de la imatge d'Airmass que es veu (el mosaic global surt cada 3 h). */
@@ -162,8 +144,7 @@ export function RadarLegend({
 
   if (!showPrecip && !showLightning && !showAirmass && !showSurfaceTemp && !showIsobars && !showWind) return null;
   const showScale = showPrecip || showLightning;
-  const rainColors = palette === 'rainviewer' ? RAINVIEWER_LEGEND_COLORS
-    : palette === 'overTemperature' ? RAIN_OVER_TEMP_LEGEND_COLORS : RAIN_LEGEND_COLORS;
+  const rainColors = rainLegendColors(palette);
 
   const tempGradient = TEMP_GRADIENT[surfaceTempLevel];
   const tempTicks = TEMP_LEGEND[surfaceTempLevel].ticks;

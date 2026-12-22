@@ -1,20 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { forecastDayLabel } from './forecastDayLabel';
+import { placeZone } from './placeClock';
 
-// Hores locals: el rètol va per dies del mòbil, com la barra de previsió del vent.
-const at = (y: number, m: number, d: number, h: number) => new Date(y, m - 1, d, h).getTime() / 1000;
+const at = (iso: string) => Date.parse(iso) / 1000;
+const label = (iso: string, nowIso: string, zone: ReturnType<typeof placeZone>) => forecastDayLabel(at(iso), at(nowIso), 'ca', 'Avui', 'Demà', zone);
 
 describe('forecastDayLabel', () => {
-  const now = at(2026, 12, 19, 22);
+  const madrid = placeZone('Europe/Madrid', 3600);
+  const now = '2026-12-19T21:00:00Z'; // les 22 h a Madrid
 
   it('avui i demà, amb les paraules traduïdes', () => {
-    expect(forecastDayLabel(at(2026, 12, 19, 23), now, 'ca', 'Avui', 'Demà')).toBe('Avui');
-    expect(forecastDayLabel(at(2026, 12, 20, 0), now, 'ca', 'Avui', 'Demà')).toBe('Demà');
+    expect(label('2026-12-19T22:00:00Z', now, madrid)).toBe('Avui');
+    expect(label('2026-12-19T23:00:00Z', now, madrid)).toBe('Demà');
   });
 
   it('més enllà, el dia de la setmana i el número', () => {
-    const label = forecastDayLabel(at(2026, 12, 22, 12), now, 'ca', 'Avui', 'Demà');
-    expect(label).toContain('22');
-    expect(label).not.toBe('Avui');
+    expect(label('2026-12-22T11:00:00Z', now, madrid)).toMatch(/^dt\.?,? 22$/);
+  });
+
+  it('el dia canvia a la mitjanit del lloc, no a la del dispositiu', () => {
+    // A Tòquio ja són les 6 del matí del 20; a Los Angeles, la 1 de la tarda del 19.
+    const tokyo = placeZone('Asia/Tokyo', 32400), losAngeles = placeZone('America/Los_Angeles', -28800);
+    expect(label('2026-12-19T23:00:00Z', now, tokyo)).toBe('Avui');
+    expect(label('2026-12-20T07:00:00Z', now, losAngeles)).toBe('Avui');
+    expect(label('2026-12-20T08:00:00Z', now, losAngeles)).toBe('Demà');
   });
 });

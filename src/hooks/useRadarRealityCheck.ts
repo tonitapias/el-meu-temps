@@ -4,14 +4,14 @@
 // detecta realment a la mateixa ubicació. Reaprofita useRadarData()
 // (cache de 5 min) i mostreja el píxel del lloc (i el seu voltant, per saber si
 // és un ruixat aïllat) de la darrera tessel·la de LibreWXR via radarSampling.ts
-// — no cal muntar cap mapa. Mai RainViewer: la
-// seva paleta fixa no és la que descodifica rgbaToClosestDbz; ni LibreWXR
-// quan hi és encallat (vegeu useRadarSources).
+// — no cal muntar cap mapa. Només LibreWXR, i no quan és encallat (vegeu
+// useRadarSources). El valor és l'exacte (radarValueTileUrl), no el del color
+// del mapa, que només en diu el mínim: l'avís deia «feble» amb pluja moderada.
 // Si la darrera imatge veu pluja, també es llegeix el píxel de l'anterior: amb pluja a totes dues, la pluja és
 // "confirmada" i la targeta d'Ara en canvia la icona (isRadarRainConfirmed, radarNowWeatherCode).
 import { useEffect, useState } from 'react';
 import { useRadarSources } from './useRadarData';
-import { lonLatToTile, rgbaToClosestDbz, dbzToMmPerHour, fetchTilePixel, fetchTileSample, kmPerTilePixel, radarTileUrl, sampleZoomForHost, type TileSample } from '../utils/radarSampling';
+import { lonLatToTile, dbzToMmPerHour, echoOfPixel, fetchTilePixel, fetchTileSample, kmPerTilePixel, radarValueTileUrl, sampleZoomForHost, type TileSample } from '../utils/radarSampling';
 import { MODEL_MM_H_THRESHOLD, RADAR_MM_H_THRESHOLD, RAIN_EXTENT_RADIUS_KM, isRadarRainConfirmed } from '../utils/radarReality';
 
 type RadarSource = { host: string; radar?: { past: Array<{ path: string }> } };
@@ -24,12 +24,13 @@ const sampleLatest = (source: RadarSource, lat: number, lon: number): Promise<Ti
   const zoom = sampleZoomForHost(source.host);
   const tile = lonLatToTile(lon, lat, zoom);
   const radiusPx = Math.round(RAIN_EXTENT_RADIUS_KM / kmPerTilePixel(lat, zoom));
-  return fetchTileSample(radarTileUrl(source.host, frames[frames.length - 1].path, tile), tile.px, tile.py, radiusPx, RADAR_MM_H_THRESHOLD);
+  return fetchTileSample(radarValueTileUrl(source.host, frames[frames.length - 1].path, tile), tile.px, tile.py, radiusPx, RADAR_MM_H_THRESHOLD);
 };
 
-const pixelMmPerHour = ([r, g, b, a]: [number, number, number, number]): { dbz: number | null; mmPerHour: number } => {
-  const dbz = rgbaToClosestDbz(r, g, b, a);
-  return { dbz, mmPerHour: dbz === null ? 0 : dbzToMmPerHour(dbz) };
+// null: el píxel no és de l'escala de valors, i no se sap (echoOfPixel).
+const pixelMmPerHour = (host: string, pixel: [number, number, number, number]): { dbz: number | null; mmPerHour: number } | null => {
+  const echo = echoOfPixel(host, pixel);
+  return echo && { dbz: echo.dbz || null, mmPerHour: dbzToMmPerHour(echo.dbz) };
 };
 
 // La pluja (mm/h) al punt a la penúltima imatge; null si no n'hi ha o no s'ha pogut llegir.
@@ -37,8 +38,8 @@ const samplePreviousMmPerHour = async (source: RadarSource, lat: number, lon: nu
   const frames = source.radar?.past;
   if (!frames || frames.length < 2) return null;
   const tile = lonLatToTile(lon, lat, sampleZoomForHost(source.host));
-  const pixel = await fetchTilePixel(radarTileUrl(source.host, frames[frames.length - 2].path, tile), tile.px, tile.py);
-  return pixel ? pixelMmPerHour(pixel).mmPerHour : null;
+  const pixel = await fetchTilePixel(radarValueTileUrl(source.host, frames[frames.length - 2].path, tile), tile.px, tile.py);
+  return (pixel && pixelMmPerHour(source.host, pixel)?.mmPerHour) ?? null;
 };
 
 const REFRESH_MS = 5 * 60 * 1000; // Igual que useRadarData.ts CACHE_TTL.
@@ -98,17 +99,17 @@ export function useRadarRealityCheck(
     let cancelled = false;
     const key = `${lat},${lon}`;
     // Si la tessel·la de LibreWXR no es pot llegir (el 26-10-2026 en van
-    // fallar per CORS), no hi ha avís: abans es llegia la de RainViewer, però
-    // la seva plugim surt com a 70-73 dBZ amb la taula NEXRAD (vegeu
-    // useRadarData) i donava avisos de pluja forta falsos.
+    // fallar per CORS), no hi ha avís: abans es llegia la de RainViewer amb els
+    // colors de LibreWXR i donava avisos de pluja forta falsos.
     (async () => {
       const tileSample = await sampleLatest(radarData, lat, lon);
       if (cancelled) return;
-      if (!tileSample) {
+      const reading = tileSample && pixelMmPerHour(radarData.host, tileSample.pixel);
+      if (!tileSample || !reading) {
         setSample({ ...IDLE_SAMPLE, key });
         return;
       }
-      const { dbz, mmPerHour } = pixelMmPerHour(tileSample.pixel);
+      const { dbz, mmPerHour } = reading;
       // La imatge anterior només cal per confirmar una pluja prou clara a la darrera.
       const previousMmPerHour = mmPerHour >= RADAR_MM_H_THRESHOLD ? await samplePreviousMmPerHour(radarData, lat, lon) : null;
       if (cancelled) return;

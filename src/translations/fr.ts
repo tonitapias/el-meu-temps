@@ -19,6 +19,8 @@ export const fr = {
   layersTabMap: "Carte",
   radarViewsLabel: "Type de carte",
   radarTabSub: "En direct",
+  // Capçalera del radar quan hi ha projecció; {{span}} = «1 h» o «50 min».
+  radarTitleSubProjection: "En direct et {{span}} de projection",
   windTabSub: "Prévision 6 jours",
   layersTabActive_one: "{{count}} active",
   layersTabActive_other: "{{count}} actives",
@@ -141,13 +143,24 @@ export const fr = {
   // --- Controls del reproductor ---
   btnPlay: "Lecture",
   btnPause: "Pause",
-  animPlaying: "ANIMATION EN COURS",
-  animCurrent: "IMAGE ACTUELLE",
   animFrameAge: "IL Y A {{n}} MIN",
   radarTimeline: "Heure de l'image radar",
   radarFrameValue: "{{time}}, il y a {{n}} min",
   radarFrameNow: "{{time}}, la plus récente",
-  btnRefresh: "Actualiser les données",
+  radarFrameProjection: "{{time}}, projection à +{{n}} min",
+  radarProjectionTag: "PROJECTION +{{n}} MIN",
+  radarProjectionGrey: "En gris, où elle est maintenant",
+  // Barra de temps del radar i del vent (MapTimeBar): el valor al lloc consultat
+  timeBarHere: "Sur place",
+  timeBarHereValue: "sur place, {{value}}",
+  timeBarCenter: "Au centre",
+  timeBarCenterValue: "au centre de la carte, {{value}}",
+  timeBarDry: "Sec",
+  timeBarApprox: "environ {{value}}",
+  timeBarSnow: "neige",
+  timeBarSnowHere: "Neige sur place",
+  timeBarSnowCenter: "Neige au centre",
+  timeBarBackToNow: "Revenir à maintenant",
   btnForceSync: "Réessayer la Connexion",
 
   // --- Errors i estats de càrrega ---
@@ -157,7 +170,6 @@ export const fr = {
   radarTitle: "RADAR MÉTÉOROLOGIQUE",
   windTitle: "CARTE DU VENT",
   windTimeline: "Heure de la prévision du vent",
-  windNow: "Revenir à maintenant",
   windModeLabel: "Ce que montrent les couleurs",
   windModeWind: "Vent",
   windModeGusts: "Rafales",
@@ -628,6 +640,11 @@ export const fr = {
   },
   radarSourceMark: "radar",
   radarSourceHint: "D'après le radar : la prévision n'en annonce pas ici pour l'instant.",
+  radarWmo: {
+    63: "pluie faible à modérée", 65: "pluie modérée à forte",
+    73: "chute de neige faible à modérée", 75: "chute de neige modérée à forte",
+    81: "averses faibles à modérées", 82: "averses modérées à fortes"
+  },
 
   moonPhases: {
     new: "Nouvelle Lune",

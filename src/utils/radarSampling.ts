@@ -5,38 +5,6 @@
 // estimació de precipitació. Serveix per detectar quan el radar veu pluja
 // real que la previsió no té en aquest moment (useRadarRealityCheck.ts).
 
-// Taula oficial dBZ -> RGBA de l'esquema "NEXRAD Level III" (id 6 a l'API de
-// RainViewer/LibreWXR, el que fan servir el mapa i aquest mostreig).
-// Extreta literalment de rainviewer.com/files/rainviewer_api_colors_table.csv
-// (columna "NEXRAD Level III"). Per sota de 0 dBZ tot és transparent (a=0).
-// Només val per a tessel·les SENSE l'opció de neu (RADAR_TILE_OPTIONS).
-const NEXRAD_LEVEL3_PALETTE: ReadonlyArray<readonly [dbz: number, r: number, g: number, b: number, a: number]> = [
-  [-32,0,0,0,0],[-31,0,0,0,0],[-30,0,0,0,0],[-29,0,0,0,0],[-28,0,0,0,0],[-27,0,0,0,0],[-26,0,0,0,0],[-25,0,0,0,0],
-  [-24,0,0,0,0],[-23,0,0,0,0],[-22,0,0,0,0],[-21,0,0,0,0],[-20,0,0,0,0],[-19,0,0,0,0],[-18,0,0,0,0],[-17,0,0,0,0],
-  [-16,0,0,0,0],[-15,0,0,0,0],[-14,0,0,0,0],[-13,0,0,0,0],[-12,0,0,0,0],[-11,0,0,0,0],[-10,0,0,0,0],[-9,0,0,0,0],
-  [-8,0,0,0,0],[-7,0,0,0,0],[-6,0,0,0,0],[-5,0,0,0,0],[-4,0,0,0,0],[-3,0,0,0,0],[-2,0,0,0,0],[-1,0,0,0,0],
-  [0,4,233,231,255],[1,3,234,231,255],[2,2,235,231,255],[3,1,236,231,255],[4,0,237,231,255],[5,0,239,231,255],
-  [6,0,222,234,255],[7,0,205,237,255],[8,0,189,240,255],[9,0,172,243,255],[10,0,156,247,255],[11,0,124,247,255],
-  [12,0,93,247,255],[13,0,62,247,255],[14,0,31,247,255],[15,0,0,247,255],[16,0,51,197,255],[17,0,102,148,255],
-  [18,0,153,98,255],[19,0,204,49,255],[20,0,255,0,255],[21,0,240,0,255],[22,1,226,1,255],[23,1,211,1,255],
-  [24,2,197,2,255],[25,3,183,3,255],[26,4,169,3,255],[27,5,155,3,255],[28,6,142,4,255],[29,7,128,4,255],
-  [30,8,115,5,255],[31,57,143,4,255],[32,106,171,3,255],[33,156,199,2,255],[34,205,227,0,255],[35,255,255,0,255],
-  [36,251,245,0,255],[37,247,235,0,255],[38,243,225,0,255],[39,239,215,0,255],[40,236,206,0,255],[41,239,194,0,255],
-  [42,243,182,0,255],[43,246,170,0,255],[44,250,158,0,255],[45,254,147,0,255],[46,254,117,0,255],[47,254,88,0,255],
-  [48,254,58,0,255],[49,254,29,0,255],[50,255,0,0,255],[51,241,0,0,255],[52,228,0,0,255],[53,215,0,0,255],
-  [54,202,0,0,255],[55,189,0,0,255],[56,189,0,0,255],[57,189,0,0,255],[58,189,0,0,255],[59,189,0,0,255],
-  [60,189,0,0,255],[61,202,0,50,255],[62,215,0,101,255],[63,228,0,152,255],[64,241,0,203,255],[65,254,0,254,255],
-  [66,234,16,242,255],[67,214,32,231,255],[68,195,49,220,255],[69,175,65,209,255],[70,156,82,198,255],
-  [71,175,116,209,255],[72,195,150,220,255],[73,214,185,231,255],[74,234,219,242,255],[75,254,254,254,255],
-  [76,254,254,254,255],[77,254,254,254,255],[78,254,254,254,255],[79,254,254,254,255],[80,255,255,255,255],
-  [81,255,255,255,255],[82,255,255,255,255],[83,255,255,255,255],[84,255,255,255,255],[85,255,255,255,255],
-  [86,255,255,255,255],[87,255,255,255,255],[88,255,255,255,255],[89,255,255,255,255],[90,255,255,255,255],
-  [91,255,255,255,255],[92,255,255,255,255],[93,255,255,255,255],[94,255,255,255,255],[95,255,255,255,255],
-];
-
-// Únicament entrades amb eco real (a>0) — per sota són totes idèntiques (transparents).
-const OPAQUE_PALETTE = NEXRAD_LEVEL3_PALETTE.filter(([, , , , a]) => a > 0);
-
 export interface TileCoord {
   z: number;
   x: number;
@@ -56,18 +24,18 @@ export function sampleZoomForHost(host: string): number {
 }
 
 /**
- * Opcions de les tessel·les de radar ({smooth}_{snow}) del mapa i del mostreig:
- * suavitzat sí, neu NO. Amb snow=1 la neu surt amb uns blaus propis (la taula
+ * Opcions de les tessel·les de radar ({smooth}_{snow}) que dibuixa el mapa:
+ * suavitzat sí, neu NO (per llegir-ne valors, radarValueTileUrl). Amb snow=1 la neu surt amb uns blaus propis (la taula
  * oficial diu, malament, que en l'esquema 6 són els de la pluja): la neu
- * moderada té el mateix blau que la pluja feble (es confonien al mapa) i el
- * mostreig, que descodifica amb la taula de la pluja, llegia la neu feble
- * (~0,2 mm/h) com ~74 dBZ (~1.500 mm/h) i la moderada com si no hi hagués res
- * (mesurat l'11-11 sobre 186.394 píxels de neu reals). Sense neu, el color
+ * moderada té el mateix blau que la pluja feble i es confonien. Sense neu, el color
  * només diu la intensitat, com als radars del Meteocat i de l'AEMET.
  */
 export const RADAR_TILE_OPTIONS = '1_0';
 
-/** URL de la tessel·la de 512 px amb l'esquema de colors NEXRAD Level III (6), el que descodifica rgbaToClosestDbz. */
+/**
+ * URL de la tessel·la de 512 px amb els colors del mapa (l'esquema 6, NEXRAD Level III): per comparar imatges (measureFrameChange)
+ * o saber si arriben, no per llegir-ne valors.
+ */
 export function radarTileUrl(host: string, path: string, tile: { z: number; x: number; y: number }): string {
   return `${host}${path}/512/${tile.z}/${tile.x}/${tile.y}/6/${RADAR_TILE_OPTIONS}.png`;
 }
@@ -90,24 +58,87 @@ export function lonLatToTile(lon: number, lat: number, zoom: number, tileSize = 
   return { z: zoom, x, y, px, py };
 }
 
-/**
- * Troba el dBZ més proper a un color RGBA donat, cercant la mínima distància
- * euclidiana en RGB dins la paleta NEXRAD Level III. Retorna `null` si el
- * píxel és (pràcticament) transparent: cap eco de radar en aquest punt.
- */
-export function rgbaToClosestDbz(r: number, g: number, b: number, a: number): number | null {
-  if (a < 10) return null;
+// Paleta "Universal Blue", l'única que serveix RainViewer (vegeu useRadarData): els colors de la seva taula oficial on
+// canvia de pendent. Entre dos punts seguits varia de manera lineal; de 14 a 15 dBZ, de 34 a 35, etc., hi ha un salt.
+type ColorStop = readonly [dbz: number, r: number, g: number, b: number];
+const RAINVIEWER_STOPS: ReadonlyArray<ColorStop> = [
+  [5, 146, 136, 113], [10, 206, 192, 135], [14, 222, 208, 151], [15, 136, 221, 238], [20, 0, 163, 224], [25, 0, 119, 170],
+  [30, 0, 85, 136], [34, 0, 71, 104], [35, 255, 238, 0], [40, 255, 170, 0], [44, 255, 129, 0], [45, 255, 68, 0],
+  [50, 193, 0, 0], [54, 93, 0, 0], [55, 255, 170, 255], [60, 255, 119, 255], [64, 255, 78, 255], [65, 255, 255, 255]
+];
 
-  let bestDbz = OPAQUE_PALETTE[0][0];
+// Amb l'opció de neu, la neu hi va en blaus que s'enfosqueixen i la barreja de pluja i neu, en roses (la barreja no és a la
+// taula oficial). Mesurat el 22-12-2026 comparant, píxel a píxel, les mateixes tessel·les amb l'opció i sense.
+const RAINVIEWER_SNOW_STOPS: ReadonlyArray<ColorStop> = [
+  [-6, 207, 255, 255], [10, 191, 255, 255], [15, 159, 223, 255], [25, 95, 159, 255], [50, 15, 79, 255], [55, 0, 63, 255], [65, 0, 31, 255]
+];
+const RAINVIEWER_MIXED_STOPS: ReadonlyArray<ColorStop> = [[-10, 255, 255, 255], [40, 255, 70, 126]];
+/**
+ * Per sota de 5 dBZ (0,07 mm/h), RainViewer pinta la pluja gairebé transparent i en grisos que no són a la taula: el punt més
+ * proper en seria el blau fosc de 34 dBZ (4,9 mm/h). 23.000 dels 289.000 píxels comprovats eren així.
+ */
+const RAINVIEWER_MIN_ALPHA = 73;
+
+/** El punt més proper d'una paleta feta de trams lineals, i a quina distància (al quadrat) queda. */
+function closestStop(stops: ReadonlyArray<ColorStop>, r: number, g: number, b: number): { dbz: number; dist: number } {
+  let bestDbz = stops[0][0];
   let bestDist = Infinity;
-  for (const [dbz, pr, pg, pb] of OPAQUE_PALETTE) {
-    const dist = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
+  for (let i = 1; i < stops.length; i++) {
+    const [d0, r0, g0, b0] = stops[i - 1];
+    const [d1, r1, g1, b1] = stops[i];
+    const vr = r1 - r0, vg = g1 - g0, vb = b1 - b0;
+    const f = Math.max(0, Math.min(1, ((r - r0) * vr + (g - g0) * vg + (b - b0) * vb) / (vr * vr + vg * vg + vb * vb)));
+    const dist = (r - r0 - f * vr) ** 2 + (g - g0 - f * vg) ** 2 + (b - b0 - f * vb) ** 2;
     if (dist < bestDist) {
       bestDist = dist;
-      bestDbz = dbz;
+      bestDbz = d0 + f * (d1 - d0);
     }
   }
-  return bestDbz;
+  return { dbz: bestDbz, dist: bestDist };
+}
+
+/**
+ * La tessel·la per llegir valors (no és la que es dibuixa): sense suavitzar i amb l'opció de neu.
+ *
+ * El color del mapa no serveix per dir els mm/h: l'esquema 6 va a graons de 5 dBZ, i de cada color només se'n sap el
+ * mínim (el verd fosc va de 2,7 a 5,6 mm/h). Llegint-lo, la barra es quedava un 23 % curta de mitjana, i fins a gairebé la
+ * meitat (139.000 píxels, 22-12-2026). L'esquema 0 de LibreWXR ho porta exacte: el gris és el dBZ + 32, amb 128 més si
+ * és neu. Sense suavitzar, perquè barrejar el gris de la pluja amb el de la neu dona valors que no existeixen; amb el
+ * color pintat (suavitzat) coincideix el graó al 87 % dels píxels, i al 95 % amb un graó de marge. RainViewer no fa cas de
+ * l'esquema: hi surten els seus colors, amb la neu a part.
+ * `query`: el de les imatges projectades (projectionQuery, utils/radarTimeline.ts).
+ */
+export const radarValueTileUrl = (host: string, path: string, tile: { z: number; x: number; y: number }, query = ''): string =>
+  `${host}${path}/512/${tile.z}/${tile.x}/${tile.y}/0/0_1.png${query}`;
+
+/** Què hi ha en un píxel de radarValueTileUrl: 0 dBZ, sense eco. */
+export interface RadarEcho { dbz: number; snow: boolean }
+
+const NO_ECHO: RadarEcho = { dbz: 0, snow: false };
+
+/**
+ * Llegeix un píxel de radarValueTileUrl; null si no és de l'escala que toca (no se sap, que no vol dir sec).
+ *
+ * La neu la marca el servidor, amb la temperatura dels models. Comprovat el 22-12-2026: a 41 aeroports amb pluja o neu
+ * observada i eco, encerta 37; a Europa, per sota de 0 °C sempre en diu neu. A Sibèria i al nord del Canadà no la marca ni a
+ * -40 °C: `snow: false` vol dir «no consta que sigui neu», no «és pluja».
+ * `source`: el servidor o l'adreça de la tessel·la (cada servidor té la seva escala).
+ */
+export function echoOfPixel(source: string, [r, g, b, a]: readonly [number, number, number, number]): RadarEcho | null {
+  if (a < 10) return NO_ECHO;
+  if (/rainviewer\.com/i.test(source)) {
+    if (a < RAINVIEWER_MIN_ALPHA) return NO_ECHO;
+    const rain = closestStop(RAINVIEWER_STOPS, r, g, b);
+    const snow = closestStop(RAINVIEWER_SNOW_STOPS, r, g, b);
+    const mixed = closestStop(RAINVIEWER_MIXED_STOPS, r, g, b);
+    const best = snow.dist < rain.dist && snow.dist <= mixed.dist ? snow : mixed.dist < rain.dist ? mixed : rain;
+    // Només és translúcid per sota de 15 dBZ: un lila translúcid (barreja feble) no pot ser calamarsa.
+    const dbz = a < 255 ? Math.min(best.dbz, 14) : best.dbz;
+    return dbz <= 0 ? NO_ECHO : { dbz, snow: best === snow };
+  }
+  if (r !== g || g !== b) return null;
+  const dbz = (r & 127) - 32;
+  return dbz <= 0 ? NO_ECHO : { dbz, snow: r >= 128 };
 }
 
 /**
@@ -204,10 +235,11 @@ export function kmPerTilePixel(lat: number, zoom: number, tileSize = 512): numbe
 /**
  * Fracció dels píxels d'un cercle (centre (cx, cy), radi radiusPx) d'una imatge RGBA de width x height on el radar
  * veu una pluja d'almenys minMmPerHour. Només compta els píxels que són dins la imatge: si el lloc és a la vora de
- * la tessel·la, el cercle hi queda retallat i la fracció és la de la part que s'hi veu.
+ * la tessel·la, el cercle hi queda retallat i la fracció és la de la part que s'hi veu. La imatge és la de valors
+ * (radarValueTileUrl) i `source`, d'on ve (echoOfPixel).
  */
 export function rainFractionAround(
-  rgba: Uint8ClampedArray, width: number, height: number,
+  source: string, rgba: Uint8ClampedArray, width: number, height: number,
   cx: number, cy: number, radiusPx: number, minMmPerHour: number
 ): number {
   const mmByColor = new Map<number, number>();
@@ -220,11 +252,11 @@ export function rainFractionAround(
       total++;
       const i = (y * width + x) * 4;
       if (rgba[i + 3] < 10) continue;
-      const key = (rgba[i] << 16) | (rgba[i + 1] << 8) | rgba[i + 2];
+      // Amb l'opacitat: a RainViewer, el mateix color translúcid és menys pluja.
+      const key = (rgba[i] * 0x1000000) + ((rgba[i + 1] << 16) | (rgba[i + 2] << 8) | rgba[i + 3]);
       let mm = mmByColor.get(key);
       if (mm === undefined) {
-        const dbz = rgbaToClosestDbz(rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]);
-        mm = dbz === null ? 0 : dbzToMmPerHour(dbz);
+        mm = dbzToMmPerHour(echoOfPixel(source, [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]])?.dbz ?? 0);
         mmByColor.set(key, mm);
       }
       if (mm >= minMmPerHour) rainy++;
@@ -242,7 +274,8 @@ export interface TileSample {
 
 /**
  * Com fetchTilePixel (mateixes garanties: mai llença ni queda penjada; null si no es pot llegir), però a més del
- * píxel del lloc diu quina part del voltant (radi radiusPx) té pluja: només es llegeix aquest tros de la tessel·la.
+ * píxel del lloc diu quina part del voltant (radi radiusPx) té pluja: només es llegeix aquest tros de la tessel·la, que és
+ * la de valors (radarValueTileUrl).
  */
 export function fetchTileSample(
   tileUrl: string, px: number, py: number, radiusPx: number, minMmPerHour: number
@@ -273,7 +306,7 @@ export function fetchTileSample(
           const i = (cy * width + cx) * 4;
           settle({
             pixel: [data[i], data[i + 1], data[i + 2], data[i + 3]],
-            rainFraction: rainFractionAround(data, width, height, cx, cy, radiusPx, minMmPerHour)
+            rainFraction: rainFractionAround(tileUrl, data, width, height, cx, cy, radiusPx, minMmPerHour)
           });
         })
         .catch(() => settle(null));

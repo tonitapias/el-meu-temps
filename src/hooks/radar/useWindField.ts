@@ -28,6 +28,7 @@ import {
   JET_PARTICLE_SPEED_SCALE,
   componentsFromSpeedDir,
   gridBounds,
+  lastThreeHourlySec,
   paletteForMode,
   pickWindTierIndex,
   windTierZoom,
@@ -204,12 +205,16 @@ async function readGrid(lib: Lib, variable: Field['variable'], domain: string, u
   return { ...geometry, ...componentsFromSpeedDir(values, directions as ArrayLike<number>) };
 }
 
+export interface WindChain { domains: string[]; from: string }
+
 export interface WindFieldStatus {
   state: 'off' | 'loading' | 'ready' | 'error';
   label: string | null;
   validSec: number | null;
   /** L'hora demanada (atSec) quan ja es veu; null mentre es llegeix. */
   readyAtSec: number | null;
+  /** Models dels colors, del més fi al global, i el que hi toca amb aquest zoom; null fins que se sap. Per a la barra. */
+  chain: WindChain | null;
   /** Vent (o ratxa, amb els colors de ratxes) en un punt, de les graelles que es veuen. Vegeu MapProbeSample. */
   sampleAt: (lat: number, lon: number) => Promise<MapProbeSample>;
 }
@@ -282,6 +287,11 @@ export function useWindField({ mapRef, styleReadyRef, webglKey, enabled, lat, lo
   // Sense cap graella encara (s'està llegint): no se sap.
   const sampleAt = useCallback(async (pLat: number, pLon: number): Promise<MapProbeSample> =>
     (shownGridsRef.current ? sampleShownWind(shownGridsRef.current, pLat, pLon) : undefined), []);
+
+  const chain = useMemo<WindChain | null>(() => {
+    const field = cover?.[mode];
+    return field ? { domains: field.tiers.map((tier) => tier.domain), from: field.tiers[field.from].domain } : null;
+  }, [cover, mode]);
 
   const wantedKey = cover ? `${cover.id}|${atSec}|${mode}` : null;
 
@@ -432,15 +442,16 @@ export function useWindField({ mapRef, styleReadyRef, webglKey, enabled, lat, lo
     label: shown?.label ?? null,
     validSec: shown?.validSec ?? null,
     readyAtSec: isReady ? atSec : null,
+    chain,
     sampleAt
   };
 }
 
-const OFF_STATUS: Omit<WindFieldStatus, 'sampleAt'> = { state: 'off', label: null, validSec: null, readyAtSec: null };
+const OFF_STATUS: Omit<WindFieldStatus, 'sampleAt'> = { state: 'off', label: null, validSec: null, readyAtSec: null, chain: null };
 
 
 /**
- * Passos de la barra de previsió del mapa de vent: d'ara fins a l'última hora de l'ECMWF (windTimelineSteps). Fins que
+ * Passos de la barra de previsió del mapa de vent: d'ara fins a l'última hora de l'ECMWF de 3 en 3 h (windTimelineSteps). Fins que
  * se sap, o si no es pot saber, només l'hora d'ara.
  */
 export function useWindTimeline(enabled: boolean, nowSec: number): number[] {
@@ -450,8 +461,8 @@ export function useWindTimeline(enabled: boolean, nowSec: number): number[] {
     let cancelled = false;
     loadSpatialLatest(GLOBAL.domain)
       .then((meta) => {
-        const last = Date.parse(meta.valid_times[meta.valid_times.length - 1]) / 1000;
-        if (!cancelled && Number.isFinite(last)) setLastValidSec(last);
+        const last = lastThreeHourlySec(meta.valid_times);
+        if (!cancelled && last !== null) setLastValidSec(last);
       })
       .catch((e) => console.warn("[Vent] No s'han pogut saber les hores:", e));
     return () => { cancelled = true; };

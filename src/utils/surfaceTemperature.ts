@@ -14,7 +14,7 @@ export const SPATIAL_BASE = 'https://openmeteo.s3.amazonaws.com/data_spatial';
 // Carpeta del dipòsit (que és també el nom de domini de la biblioteca) de cada model HD de l'app.
 // ICON-D2 no hi és: el dipòsit el publica en la seva graella nativa (dwd_icon_d2_native), que la biblioteca encara
 // no sap llegir; a Alemanya es veu el global.
-const HD_SPATIAL_DOMAIN: Partial<Record<RegionalModel['id'], string>> = {
+export const HD_SPATIAL_DOMAIN: Partial<Record<RegionalModel['id'], string>> = {
   UKMO: 'ukmo_uk_deterministic_2km',
   METEOSWISS: 'meteoswiss_icon_ch2',
   KNMI: 'knmi_harmonie_arome_netherlands',
