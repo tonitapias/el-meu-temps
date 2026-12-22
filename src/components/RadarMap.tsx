@@ -18,7 +18,10 @@ import {
   tempLevelOf,
   airmassSourceForPoint,
   computeAirmassSlot,
+  withCloudSatellite,
+  isMeteosatOnlyView,
   type AirmassSource,
+  type HdAgency,
 } from '../utils/radarPhysics';
 import { loadRadarLayers, saveRadarLayers } from '../utils/radarLayerPrefs';
 import { getSafeLocale, type WeatherUnit } from '../utils/formatters';
@@ -42,6 +45,7 @@ import { useCameraFlight } from '../hooks/radar/useCameraFlight';
 import { useRadarAnimation } from '../hooks/radar/useRadarAnimation';
 import { useMapLifecycle } from '../hooks/radar/useMapLifecycle';
 import { useAirmassTimeline, useAmericasLightningTimeline, useGibsTimeline, useHdTimeline, useLightningTimeline } from '../hooks/radar/useHdTimeline';
+import { useCloudSatellite, type CloudView } from '../hooks/radar/useCloudSatellite';
 import { useSurfaceTemperature } from '../hooks/radar/useSurfaceTemperature';
 import { useIsobars } from '../hooks/radar/useIsobars';
 import { useColdCores } from '../hooks/radar/useColdCores';
@@ -138,10 +142,31 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   // colors (ja no quadraven amb la llegenda) i tornaven fosques les isobares i els noms, que es perdien sobre el blau.
   // La preferència de l'usuari no canvia: en tornar al radar, hi és.
   const mapBase: BaseLayerType = isWind ? 'dark' : activeBaseLayer;
-  // El que es dibuixa: les capes de l'usuari, o les del mapa de vent. El menú i les preferències, sempre `overlays`.
-  const mapOverlays = useMemo(() => (isWind ? windViewOverlays(overlays) : overlays), [isWind, overlays]);
+  // Satèl·lit HD de la ubicació consultada: el que el menú tria en passar a HD.
+  const homeHdAgency = useMemo(() => hdAgencyForPoint(lat, lon), [lat, lon]);
+  // El que ha triat l'usuari, o les capes del mapa de vent. El menú i les preferències, sempre `overlays`; la càmera,
+  // aquestes: el satèl·lit dels «Núvols» el posa l'app i no ha de moure el mapa.
+  const chosenOverlays = useMemo(() => (isWind ? windViewOverlays(overlays) : overlays), [isWind, overlays]);
+  // «Núvols»: Meteosat mentre el mapa només veu la seva zona, i l'IR global a la resta (useCloudSatellite). On mira el
+  // mapa: el lloc consultat en obrir-se, i després l'efecte 2d.
+  const wantsClouds = getCloudSource(chosenOverlays) === 'global';
+  const [cloudView, setCloudView] = useState<CloudView>(() => ({
+    meteosatOnly: isMeteosatOnlyView([lon, lat, lon, lat]), nearest: hdAgencyForPoint(lat, lon)
+  }));
+  const { timelineRef: hdTimelineRef, version: hdTimelineVersion, state: hdTimeline } = useHdTimeline(
+    chosenOverlays.hdMeteosat || (wantsClouds && (cloudView.meteosatOnly || cloudView.nearest === 'meteosat')));
+  const { satellite: cloudSatellite, withoutGlobal: withoutGlobalClouds } = useCloudSatellite({
+    data: radarData, lat, lon, chosen: chosenOverlays, view: cloudView, meteosat: hdTimeline
+  });
+  // El que es dibuixa.
+  const mapOverlays = useMemo(() => (cloudSatellite ? withCloudSatellite(chosenOverlays, cloudSatellite) : chosenOverlays), [chosenOverlays, cloudSatellite]);
   const viewRef = useRef<RadarMapView>(view);
-  const forMap = useCallback((o: Overlays) => (viewRef.current === 'wind' ? windViewOverlays(o) : o), []);
+  const cloudSatelliteRef = useRef<HdAgency | null>(cloudSatellite);
+  const withoutGlobalCloudsRef = useRef(withoutGlobalClouds);
+  const forMap = useCallback((o: Overlays) => {
+    if (viewRef.current === 'wind') return windViewOverlays(o);
+    return cloudSatelliteRef.current ? withCloudSatellite(o, cloudSatelliteRef.current) : o;
+  }, []);
 
   useEffect(() => {
     saveRadarLayers(activeBaseLayer, overlays);
@@ -151,6 +176,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const timeDisplayRef = useRef<HTMLSpanElement>(null);
   const overlaysRef = useRef<Overlays>(mapOverlays);
+  const chosenOverlaysRef = useRef<Overlays>(chosenOverlays);
   const currentFrameTimestampRef = useRef<number | null>(null);
 
   // Sempre en 24 h i en l'idioma de l'app: abans era el del mòbil i, en anglès, sortia «05:00 PM», que no cap a la
@@ -185,8 +211,6 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     });
   }, [forMap]);
 
-  // Satèl·lit HD de la ubicació consultada: el que el menú tria en passar a HD.
-  const homeHdAgency = useMemo(() => hdAgencyForPoint(lat, lon), [lat, lon]);
   // Font d'Airmass d'on mira el mapa (el centre): MSG a la seva zona, el mosaic a la resta. Comença per la del lloc
   // consultat i canvia en moure el mapa (efecte 2d). Abans era sempre la del lloc: des d'Europa, en anar a Amèrica o a
   // l'Àsia (p. ex. passant per GOES o Himawari), la imatge de MSG, que no hi arriba, deixava la capa buida.
@@ -217,6 +241,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     activeBaseLayer: mapBase,
     BASE_LAYERS,
     overlaysRef,
+    chosenOverlaysRef,
     openingZoomCapRef,
     setShowLayerMenu,
     syncAtmosphere: () => syncAtmosphere(),
@@ -235,8 +260,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   });
 
   // Hores pròpies de cada satèl·lit HD i dels llamps: només es demanen amb la
-  // capa activa.
-  const { timelineRef: hdTimelineRef, version: hdTimelineVersion } = useHdTimeline(mapOverlays.hdMeteosat);
+  // capa activa (les de Meteosat, més amunt).
   const { timelineRef: goesTimelineRef, version: goesTimelineVersion } = useGibsTimeline('goes', mapOverlays.hdGoes);
   const { timelineRef: himawariTimelineRef, version: himawariTimelineVersion } = useGibsTimeline('himawari', mapOverlays.hdHimawari);
   const gibsTimelineRefs = useMemo(() => ({ goes: goesTimelineRef, himawari: himawariTimelineRef }), [goesTimelineRef, himawariTimelineRef]);
@@ -249,6 +273,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     injectLayersIntoMap, togglePlay, setAnimationActive, applyFrameVisibility,
     refreshHdTimeline, refreshLightningTimeline, resetLayerBookkeeping, radarFramesRef, currentFrameIndexRef
   } = useRadarAnimation({
+    withoutGlobalCloudsRef,
     mapRef,
     overlaysRef,
     currentFrameTimestampRef,
@@ -270,7 +295,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     lat,
     lon,
     activeBaseLayer,
-    overlays: mapOverlays,
+    overlays: chosenOverlays,
     styleReadyRef,
     jet: jetOn
   });
@@ -473,8 +498,11 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   // cada render. Primer, la pestanya i les capes que en depenen, per a l'animació.
   useEffect(() => {
     viewRef.current = view;
+    cloudSatelliteRef.current = cloudSatellite;
+    withoutGlobalCloudsRef.current = withoutGlobalClouds;
     overlaysRef.current = mapOverlays;
-  }, [view, mapOverlays]);
+    chosenOverlaysRef.current = chosenOverlays;
+  }, [view, cloudSatellite, withoutGlobalClouds, mapOverlays, chosenOverlays]);
 
   useEffect(() => {
     syncLayersState(
@@ -484,7 +512,8 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
       currentFrameIndexRef.current,
       radarFramesRef.current.length
     );
-  }, [mapBase, mapOverlays, webglKey, syncLayersState, applyFrameVisibility, currentFrameIndexRef, radarFramesRef]);
+    // `withoutGlobalClouds`: amb els «Núvols HD», en sortir de la zona de Meteosat cal l'IR global i les capes no canvien.
+  }, [mapBase, mapOverlays, withoutGlobalClouds, webglKey, syncLayersState, applyFrameVisibility, currentFrameIndexRef, radarFramesRef]);
 
   // 2b. Franges HD noves (/hd/meteosat/latest, /hd/goes/latest,
   // /hd/himawari/latest) i d'Airmass (/airmass/latest).
@@ -497,14 +526,18 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     if (lightningTimelineVersion + americasLightningTimelineVersion > 0) refreshLightningTimeline();
   }, [lightningTimelineVersion, americasLightningTimelineVersion, refreshLightningTimeline]);
 
-  // 2d. Font d'Airmass del centre del mapa, en acabar cada moviment (també el vol en canviar d'ubicació o en triar
-  // GOES o Himawari) i en carregar un mapa nou (pèrdua de context WebGL). Si canvia amb la capa a la vista, fora les
-  // imatges de l'altra font i es creen les de la nova.
+  // 2d. Font dels «Núvols» i de l'Airmass segons on mira el mapa, en acabar cada moviment (també el vol en canviar
+  // d'ubicació o en triar GOES o Himawari) i en carregar un mapa nou (pèrdua de context WebGL). Si la de l'Airmass canvia
+  // amb la capa a la vista, fora les imatges de l'altra font i es creen les de la nova.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const followCenter = () => {
       const { lng, lat: centerLat } = map.getCenter();
+      const bounds = map.getBounds();
+      const meteosatOnly = !!bounds && isMeteosatOnlyView([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]);
+      const nearest = hdAgencyForPoint(centerLat, lng);
+      setCloudView((prev) => (prev.meteosatOnly === meteosatOnly && prev.nearest === nearest ? prev : { meteosatOnly, nearest }));
       const next = airmassSourceForPoint(centerLat, lng);
       if (next === airmassSourceRef.current) return;
       airmassSourceRef.current = next;
@@ -686,6 +719,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
         setCloudSource={setCloudSource}
         homeHdAgency={homeHdAgency}
         airmassSource={airmassSource}
+        cloudSatellite={cloudSatellite}
         baseLayers={BASE_LAYERS}
         view={view}
       />

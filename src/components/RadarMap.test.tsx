@@ -8,6 +8,7 @@ import RadarMap from './RadarMap';
 import { isWorkerReachable } from '../services/workerReachability';
 import { resetSatProxyBase, SAT_PROXY_FALLBACK_URL, SAT_PROXY_PRIMARY_URL } from '../services/satProxyBase';
 import { WORKER_RECHECK_MIN_MS } from '../services/workerBase';
+import { CLOUD_RECHECK_MS } from '../hooks/radar/useCloudSatellite';
 import { TRANSLATIONS } from '../translations';
 
 // Els textos que veu l'usuari, en català (l'idioma per defecte del radar, src/i18n.ts).
@@ -159,6 +160,10 @@ const AIRMASS_RING_LATEST = Math.floor(T0 / 10800) * 10800;
 let airmassLatest: unknown;
 // 'fail' = LibreWXR no respon (HTTP 503).
 let libreWxr: typeof LIBREWXR | 'fail';
+// LibreWXR publica la llista però les tessel·les no arriben: el worker hi respon la imatge transparent (68 bytes).
+let cloudTilesDown: boolean;
+// El mateix, amb EUMETSAT.
+let meteosatTilesDown: boolean;
 // /lightning/latest: per defecte, l'última franja de llamps 5 min després del
 // fotograma 9 (els dos més nous comparteixen aquesta).
 const LIGHTNING_LATEST = T0 + 9 * 600 + 300;
@@ -234,6 +239,8 @@ beforeEach(() => {
   };
   gibsCalls = [];
   libreWxr = LIBREWXR;
+  cloudTilesDown = false;
+  meteosatTilesDown = false;
   frameChange.byHost = {};
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const u = String(url);
@@ -257,6 +264,8 @@ beforeEach(() => {
     if (u.includes('/lightning/americas/latest')) {
       return new Response(JSON.stringify(await americasLatest), { status: 200 });
     }
+    if (u.includes('/hd/mtg/')) return new Response(new Uint8Array(meteosatTilesDown ? 68 : 12186), { status: 200 });
+    if (u.includes('/sat/')) return new Response(new Uint8Array(cloudTilesDown ? 68 : 20378), { status: 200 });
     if (u.includes('librewxr') && libreWxr === 'fail') return new Response('', { status: 503 });
     return new Response(JSON.stringify(u.includes('librewxr') ? libreWxr : RAINVIEWER), { status: 200 });
   }));
@@ -302,7 +311,8 @@ describe('RadarMap', () => {
 
   it('després de perdre el context WebGL, el mapa nou recupera radar, IR global i HD', async () => {
     const map1 = await mountRadar();
-    await hd('Meteosat');
+    // Amb GOES, que des d'Europa no arriba: l'IR global hi és a sota.
+    await hd('GOES');
 
     await act(async () => { map1.emit('webglcontextlost', { originalEvent: { preventDefault() {} } }); await sleep(20); });
     expect(maps()).toHaveLength(2);
@@ -313,7 +323,7 @@ describe('RadarMap', () => {
     expect(ids(map2, 'sat-layer-').length).toBeGreaterThan(0);
     expect(visibleTargets(map2, 'rad-layer-', 0.5)).toHaveLength(1);
     expect(visibleTargets(map2, 'sat-layer-', 0.3)).toHaveLength(1);
-    expect(visibleTargets(map2, 'hd-meteosat-layer-', 0.3)).toHaveLength(1);
+    expect(visibleTargets(map2, 'hd-goes-layer-', 0.3)).toHaveLength(1);
     expect(map2.errors).toEqual([]);
   }, 20000);
 
@@ -457,7 +467,7 @@ describe('RadarMap', () => {
 
   it("amb un satèl·lit HD actiu, les capes d'IR global creades durant l'animació neixen visibles (precàrrega)", async () => {
     const map = await mountRadar();
-    await hd('Meteosat');
+    await hd('GOES');
     await act(async () => { fireEvent.click(screen.getByLabelText(CA.btnPlay)); await sleep(20); });
     const before = new Set(ids(map, 'sat-layer-').map((l) => l.id));
     const hidden = new Set<string>();
@@ -710,7 +720,9 @@ describe('RadarMap', () => {
     hdLatest = 'fail';
     const map = await mountRadar();
     await hd('Meteosat');
-    // Fotogrames de fa més de 30 min: la seva pròpia franja.
+    // Fotogrames de fa més de 30 min: la seva pròpia franja, en color i en infraroig.
+    expect(hdTargets(map)).toEqual([`hd-meteosat-layer-mtgColour-${T0 + 11 * 600}`]);
+    await press('radio', 'Infraroig');
     expect(hdTargets(map)).toEqual([`hd-meteosat-layer-mtg-${T0 + 11 * 600}`]);
     expect(hdSource(map, `mtg-${T0 + 11 * 600}`)?.tiles[0]).toContain('/hd/mtg/v1/');
   });
@@ -880,6 +892,210 @@ describe('RadarMap', () => {
     expect(map.errors).toEqual([]);
   });
 
+  describe("d'on surten els «Núvols»", () => {
+    const refresh = async () => { await act(async () => { fireEvent.click(screen.getByLabelText(CA.btnRefresh)); await sleep(40); }); };
+    const saved = () => JSON.parse(window.localStorage.getItem('meteoai_radar_layers')!);
+    const cameraMoves = (m: FakeMapInstance) => m.flights.filter((f) => 'zoom' in f || 'pitch' in f);
+    const askedTiles = (part: string) => vi.mocked(globalThis.fetch).mock.calls.map(([u]) => String(u)).filter((u) => u.includes(part));
+    const METEOSAT = [`hd-meteosat-layer-mtg-${MTG_LATEST}`];
+    const GOES = [`hd-goes-layer-gibs-${GIBS_IR_LATEST}`];
+    const goesTargets = (m: FakeMapInstance) => visibleTargets(m, 'hd-goes-layer-', 0.3);
+    const NEW_YORK = { lng: -74, lat: 40.7 };
+    const BARCELONA = { lng: 2.17, lat: 41.4 };
+    const lookAt = async (m: FakeMapInstance, center: { lng: number; lat: number }, zoom = 7) => {
+      m.center = center;
+      m.zoom = zoom;
+      await act(async () => { m.emit('moveend'); await sleep(40); });
+    };
+    const expectGlobal = (m: FakeMapInstance) => {
+      expect(visibleTargets(m, 'sat-layer-', 0.3)).toHaveLength(1);
+      expect(ids(m, 'hd-')).toEqual([]);
+    };
+    const expectMeteosat = (m: FakeMapInstance) => {
+      expect(hdTargets(m)).toEqual(METEOSAT);
+      expect(ids(m, 'sat-layer-')).toEqual([]);
+    };
+    // useRadarData desa les dades 5 min a nivell de mòdul: cada prova comença i acaba amb les de LibreWXR.
+    const mountHealthy = async () => {
+      const map = await mountRadar();
+      await refresh();
+      return map;
+    };
+    afterEach(async () => {
+      libreWxr = LIBREWXR;
+      cloudTilesDown = false;
+      await refresh();
+    });
+
+    it("a Europa, de Meteosat, sense l'IR global a sota, ni moure la càmera, ni canviar l'elecció", async () => {
+      const map = await mountHealthy();
+      expectMeteosat(map);
+      expect(map.zoom).toBe(7);
+      expect(cameraMoves(map)).toEqual([]);
+      expect(askedTiles('/sat/')).toEqual([]);
+      expect(screen.getByRole('radio', { name: 'Núvols' }).getAttribute('aria-checked')).toBe('true');
+      expect(saved()).toMatchObject({ clouds: 'global' });
+      // Més enllà del nivell 6 no hi ha més detall: Mapbox l'amplia sense demanar res.
+      expect(hdSource(map, `mtg-${MTG_LATEST}`)).toMatchObject({ maxzoom: 6 });
+
+      // Tocar una altra capa no el treu.
+      await press('button', 'Llamps');
+      expectMeteosat(map);
+      expect(map.errors).toEqual([]);
+    });
+
+    it("en moure el mapa a Amèrica, o en allunyar-lo fins a veure el món, de l'IR global; en tornar, de Meteosat", async () => {
+      const map = await mountHealthy();
+      await lookAt(map, NEW_YORK);
+      expectGlobal(map);
+      await lookAt(map, BARCELONA);
+      expectMeteosat(map);
+      await lookAt(map, BARCELONA, 2);
+      expectGlobal(map);
+      await lookAt(map, BARCELONA, 5);
+      expectMeteosat(map);
+      expect(cameraMoves(map)).toEqual([]);
+      expect(map.errors).toEqual([]);
+    });
+
+    it("en obrir el radar d'un lloc d'Amèrica no es demana res de Meteosat", async () => {
+      render(<RadarMap {...{ lat: 40.7, lon: -74 }} view="radar" windOpenedAtSec={0} showLayerMenu={true} setShowLayerMenu={() => {}} />);
+      const map = maps()[maps().length - 1];
+      map.center = NEW_YORK;
+      await act(async () => { map.emit('load'); await sleep(30); });
+      await refresh();
+      expectGlobal(map);
+      expect(askedTiles('/hd/')).toEqual([]);
+    });
+
+    it("si Meteosat no respon, l'IR global", async () => {
+      hdLatest = 'fail';
+      const map = await mountHealthy();
+      expectGlobal(map);
+      expect(cameraMoves(map)).toEqual([]);
+      expect(map.errors).toEqual([]);
+    });
+
+    it("si les tessel·les de Meteosat no arriben, l'IR global, i en tornar, Meteosat", async () => {
+      meteosatTilesDown = true;
+      const map = await mountHealthy();
+      expectMeteosat(map);
+      await act(async () => { await sleep(CLOUD_RECHECK_MS + 100); });
+      expectGlobal(map);
+      meteosatTilesDown = false;
+      await refresh();
+      expectMeteosat(map);
+      expect(map.errors).toEqual([]);
+    }, 20000);
+
+    it('si LibreWXR cau, a Europa no canvia res; a Amèrica, GOES, i en tornar el treu', async () => {
+      const map = await mountHealthy();
+      libreWxr = 'fail';
+      await refresh();
+      expectMeteosat(map);
+      await lookAt(map, NEW_YORK);
+      expect(goesTargets(map)).toEqual(GOES);
+      expect(ids(map, 'hd-meteosat-layer-')).toEqual([]);
+      expect(visibleTargets(map, 'rad-', 0.5)).toHaveLength(1);
+
+      libreWxr = LIBREWXR;
+      await refresh();
+      expectGlobal(map);
+      expect(cameraMoves(map)).toEqual([]);
+      expect(saved()).toMatchObject({ clouds: 'global' });
+      expect(map.errors).toEqual([]);
+    });
+
+    it('si LibreWXR publica la llista però les tessel·les no arriben, també GOES', async () => {
+      const map = await mountHealthy();
+      cloudTilesDown = true;
+      await lookAt(map, NEW_YORK);
+      expectGlobal(map);
+      const newest = [...map.sources.keys()].find((id) => id.startsWith('sat-src-'))!;
+      const emptied = map.sources.get(newest);
+      await act(async () => { await sleep(CLOUD_RECHECK_MS + 100); });
+      expect(goesTargets(map)).toEqual(GOES);
+      expect(ids(map, 'sat-layer-')).toEqual([]);
+
+      // En tornar, l'IR global es crea de nou: Mapbox no torna a demanar les tessel·les que ja té buides.
+      cloudTilesDown = false;
+      await refresh();
+      expectGlobal(map);
+      expect(map.sources.get(newest)).toBeDefined();
+      expect(map.sources.get(newest)).not.toBe(emptied);
+      expect(map.errors).toEqual([]);
+    }, 20000);
+
+    it("sempre en infraroig, encara que l'usuari tingui l'HD en color", async () => {
+      hdLatest = { layer: 'mtg', latest: MTG_LATEST, cadence: 600, source: 'caps', colour: { latest: MTG_LATEST, cadence: 600, source: 'caps' } };
+      const map = await mountHealthy();
+      await hd('Meteosat');
+      expect(hdTargets(map)).toEqual([`hd-meteosat-layer-mtgColour-${MTG_LATEST}`]);
+      await press('radio', 'Núvols');
+      expectMeteosat(map);
+      expect(saved()).toMatchObject({ clouds: 'global', hdMode: 'colour' });
+    });
+
+    it("«Núvols HD» de Meteosat: l'IR global a sota només quan el mapa surt de la seva zona", async () => {
+      const map = await mountHealthy();
+      await hd('Meteosat');
+      await press('radio', 'Infraroig');
+      expectMeteosat(map);
+      await lookAt(map, BARCELONA, 2);
+      expect(visibleTargets(map, 'sat-layer-', 0.3)).toHaveLength(1);
+      expect(hdTargets(map)).toEqual(METEOSAT);
+      // Sempre a sota del satèl·lit triat.
+      const order = map.layers.map((l) => l.id);
+      expect(order.indexOf(visibleTargets(map, 'sat-layer-', 0.3)[0])).toBeLessThan(order.indexOf(METEOSAT[0]));
+      await lookAt(map, BARCELONA, 5);
+      expectMeteosat(map);
+      expect(map.errors).toEqual([]);
+    });
+
+    it("«Núvols HD» de Meteosat: si les tessel·les no arriben, l'IR global a sota", async () => {
+      meteosatTilesDown = true;
+      const map = await mountHealthy();
+      await hd('Meteosat');
+      await act(async () => { await sleep(CLOUD_RECHECK_MS + 100); });
+      expect(hdTargets(map)).toEqual(METEOSAT);
+      expect(visibleTargets(map, 'sat-layer-', 0.3)).toHaveLength(1);
+      expect(map.errors).toEqual([]);
+    }, 20000);
+
+    it("sense núvols, o amb les masses d'aire, cap satèl·lit", async () => {
+      const map = await mountHealthy();
+      await press('radio', "Masses d'aire");
+      expect(ids(map, 'hd-meteosat-layer-')).toEqual([]);
+      await press('radio', 'Cap');
+      expect(ids(map, 'hd-')).toEqual([]);
+      expect(visibleTargets(map, 'sat-layer-', 0.3)).toEqual([]);
+    });
+
+    it("si es perd el context WebGL, el mapa nou s'obre al zoom del radar, amb Meteosat", async () => {
+      const map1 = await mountHealthy();
+      await act(async () => { map1.emit('webglcontextlost', { originalEvent: { preventDefault() {} } }); await sleep(20); });
+      const map2 = maps()[1];
+      await act(async () => { map2.emit('load'); await sleep(50); });
+      expect(map2.zoom).toBe(7);
+      expectMeteosat(map2);
+      expect(map2.errors).toEqual([]);
+    }, 20000);
+
+    it('al mapa de vent no hi són; en tornar al radar, sí', async () => {
+      const props = { lat: 41.4, lon: 2.17, windOpenedAtSec: 0, showLayerMenu: true, setShowLayerMenu: () => {} };
+      const { rerender } = render(<RadarMap {...props} view="radar" />);
+      const map = maps()[maps().length - 1];
+      await act(async () => { map.emit('load'); await sleep(30); });
+      expectMeteosat(map);
+      await act(async () => { rerender(<RadarMap {...props} view="wind" />); await sleep(30); });
+      expect(ids(map, 'hd-')).toEqual([]);
+      expect(visibleTargets(map, 'sat-layer-', 0.3)).toEqual([]);
+      await act(async () => { rerender(<RadarMap {...props} view="radar" />); await sleep(30); });
+      expectMeteosat(map);
+      expect(map.errors).toEqual([]);
+    });
+  });
+
   it('la llegenda comença plegada; oberta mostra la precipitació i els llamps; sense pluja ni llamps no hi és', async () => {
     await mountRadar();
     expect(screen.queryByTestId('radar-legend')).toBeNull();
@@ -944,14 +1160,12 @@ describe('RadarMap', () => {
     expect(visibleTargets(map, 'ltg-layer-', 0.5)).toEqual([`ltg-layer-${LIGHTNING_LATEST}`]);
   });
 
-  it('Meteosat HD en color: GeoColour per sobre del filtre de nit, i en tornar a IR es treu', async () => {
+  it("Meteosat HD s'obre en color: GeoColour per sobre del filtre de nit, i en triar l'infraroig es treu", async () => {
     const colourLatest = T0 + 7 * 600;
     hdLatest = { layer: 'mtg', latest: MTG_LATEST, cadence: 600, source: 'caps', colour: { latest: colourLatest, cadence: 600, source: 'caps' } };
     const map = await mountRadar();
     await hd('Meteosat');
-    expect(hdTargets(map)).toEqual([`hd-meteosat-layer-mtg-${MTG_LATEST}`]);
-
-    await press('radio', 'Color');
+    expect(screen.getByRole('radio', { name: 'Color' }).getAttribute('aria-checked')).toBe('true');
     expect(hdTargets(map)).toEqual([`hd-meteosat-layer-mtgColour-${colourLatest}`]);
     expect(ids(map, 'hd-meteosat-layer-mtg-')).toEqual([]);
     expect(hdSource(map, `mtgColour-${colourLatest}`)?.tiles).toEqual([`https://sat.meteotoniai.com/hd/mtg/geocolour/v1/${colourLatest}/{z}/{x}/{y}.png`]);
@@ -965,6 +1179,7 @@ describe('RadarMap', () => {
     await press('radio', 'Infraroig');
     expect(hdTargets(map)).toEqual([`hd-meteosat-layer-mtg-${MTG_LATEST}`]);
     expect(ids(map, 'hd-meteosat-layer-mtgColour-')).toEqual([]);
+    expect(JSON.parse(window.localStorage.getItem('meteoai_radar_layers')!)).toMatchObject({ clouds: 'hd', hdMode: 'ir' });
     expect(map.errors).toEqual([]);
   });
 
@@ -972,7 +1187,6 @@ describe('RadarMap', () => {
     hdLatest = { layer: 'mtg', latest: MTG_LATEST, cadence: 600, source: 'caps', colour: null };
     const map = await mountRadar();
     await hd('Meteosat');
-    await press('radio', 'Color');
     expect(hdTargets(map)).toEqual([`hd-meteosat-layer-mtg-${MTG_LATEST}`]);
   });
 
@@ -994,6 +1208,7 @@ describe('RadarMap', () => {
     const map = await mountRadar();
     expect(gibsCalls).toEqual([]);
     await hd('GOES');
+    await press('radio', 'Infraroig');
     expect(gibsCalls).toEqual(['https://sat.meteotoniai.com/hd/goes/latest']);
 
     // El fotograma actual (el més nou) és posterior a l'última franja: la fa servir.
@@ -1024,7 +1239,6 @@ describe('RadarMap', () => {
   it('GOES en color: GeoColor per sobre del filtre de nit fins al nivell 7; Himawari no té selector i va en IR', async () => {
     const map = await mountRadar();
     await hd('GOES');
-    await press('radio', 'Color');
     const key = `gibsColour-${GIBS_COLOUR_LATEST}`;
     expect(gibsTargets(map, 'goes')).toEqual([`hd-goes-layer-${key}`]);
     expect(ids(map, 'hd-goes-layer-gibs-')).toEqual([]);
@@ -1048,7 +1262,6 @@ describe('RadarMap', () => {
     gibsLatest = 'fail';
     const map = await mountRadar();
     await hd('GOES');
-    await press('radio', 'Color');
     // Els fotogrames de la prova són de fa dies: "ara − 40 min" no hi limita.
     expect(gibsTargets(map, 'goes')).toEqual([`hd-goes-layer-gibs-${T0 + 11 * 600}`]);
   });
@@ -1240,11 +1453,14 @@ describe('RadarMap — bloqueig de sat.meteotoniai.com', () => {
 
     blocked = true;
     onlyFallback();
-    await hd('Meteosat');
+    // Els «Núvols» ja són de Meteosat: la primera crida nova és la de GOES.
+    expect(hdSource(map, `mtg-${MTG_LATEST}`)?.tiles).toEqual([`${SAT_PROXY_PRIMARY_URL}/hd/mtg/v1/${MTG_LATEST}/{z}/{x}/{y}.png`]);
+    await hd('GOES');
     await act(async () => { await sleep(30); });
 
-    expect(calls).toContain(`${SAT_PROXY_PRIMARY_URL}/hd/meteosat/latest`);
-    expect(calls).toContain(`${SAT_PROXY_FALLBACK_URL}/hd/meteosat/latest`);
+    expect(calls).toContain(`${SAT_PROXY_PRIMARY_URL}/hd/goes/latest`);
+    expect(calls).toContain(`${SAT_PROXY_FALLBACK_URL}/hd/goes/latest`);
+    await hd('Meteosat');
     expect(hdTargets(map)).toEqual([`hd-meteosat-layer-mtg-${MTG_LATEST}`]);
     expect(hdSource(map, `mtg-${MTG_LATEST}`)?.tiles).toEqual([`${SAT_PROXY_FALLBACK_URL}/hd/mtg/v1/${MTG_LATEST}/{z}/{x}/{y}.png`]);
     expect(map.sources.get(`ltg-src-${LIGHTNING_LATEST}`)).toMatchObject({

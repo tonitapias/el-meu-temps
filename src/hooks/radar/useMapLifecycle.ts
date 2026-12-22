@@ -55,6 +55,8 @@ interface UseMapLifecycleProps {
   activeBaseLayer: BaseLayerType;
   BASE_LAYERS: Record<BaseLayerType, BaseLayerConfig>;
   overlaysRef: MutableRefObject<Overlays>;
+  /** Les capes que ha triat l'usuari, sense el satèl·lit que l'app posa als «Núvols»: les del zoom d'obertura. */
+  chosenOverlaysRef: MutableRefObject<Overlays>;
   /** Zoom màxim en obrir el mapa, a més del de les capes (radarOpeningZoom): el del jet, al mapa de vent. */
   openingZoomCapRef?: MutableRefObject<number | null>;
   setShowLayerMenu: Dispatch<SetStateAction<boolean>>;
@@ -74,6 +76,7 @@ export function useMapLifecycle({
   activeBaseLayer,
   BASE_LAYERS,
   overlaysRef,
+  chosenOverlaysRef,
   openingZoomCapRef,
   setShowLayerMenu,
   syncAtmosphere,
@@ -138,7 +141,7 @@ export function useMapLifecycle({
       center: [lon, lat],
       // z7, z5 si s'obre amb un satèl·lit HD o les masses d'aire d'alçada, o z4 amb la temperatura a 500 hPa
       // (radarPhysics.ts); z3 si s'obre el mapa de vent amb el corrent en jet.
-      zoom: Math.min(radarOpeningZoom(overlaysRef.current), openingZoomCapRef?.current ?? Infinity),
+      zoom: Math.min(radarOpeningZoom(chosenOverlaysRef.current), openingZoomCapRef?.current ?? Infinity),
       attributionControl: false,
       // Botons de zoom i d'ubicació, nom del mapa i logo en l'idioma de l'app: sense, en anglès (vegeu mapboxLocale.ts).
       locale: mapboxUiStrings(lang),
@@ -300,6 +303,7 @@ export function useMapLifecycle({
         map.addLayer({ id: Z_LAYERS.PIS_1_TOPO, type: 'background', paint: { 'background-color': 'transparent', 'background-opacity': 0 } });
         map.addLayer({ id: Z_LAYERS.PIS_2_SURFACE, type: 'background', paint: { 'background-color': 'transparent', 'background-opacity': 0 } });
         map.addLayer({ id: Z_LAYERS.PIS_3_LOW_ATMOS, type: 'background', paint: { 'background-color': 'transparent', 'background-opacity': 0 } });
+        map.addLayer({ id: Z_LAYERS.PIS_3B_HD_CLOUDS, type: 'background', paint: { 'background-color': 'transparent', 'background-opacity': 0 } });
 
         const initialNightTime = Date.now();
         map.addSource('night-source', {

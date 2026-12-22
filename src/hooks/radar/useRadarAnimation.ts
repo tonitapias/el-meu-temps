@@ -22,6 +22,8 @@ import {
   getAirmassOpacityExp,
   getHdColourOpacityExp,
   hdRoute,
+  globalCloudTilePath,
+  GLOBAL_CLOUDS_MAX_ZOOM,
   type AirmassSource,
   type GibsAgency,
   type HdAgency,
@@ -33,6 +35,11 @@ import { RADAR_SCHEME_DBZ, RADAR_SCHEME_NEXRAD, rainOverTempPaint } from '../../
 import { satProxyBase } from '../../services/satProxyBase';
 
 interface UseRadarAnimationProps {
+  /**
+   * Cap capa de l'IR global (useCloudSatellite): se'n veurien els quadres a sota del satèl·lit, i si havia caigut, el mapa
+   * no torna a demanar les tessel·les buides que ja té.
+   */
+  withoutGlobalCloudsRef: MutableRefObject<boolean>;
   mapRef: MutableRefObject<Map | null>;
   overlaysRef: MutableRefObject<Overlays>;
   currentFrameTimestampRef: MutableRefObject<number | null>;
@@ -202,6 +209,7 @@ const MAX_HD_FALLBACK_SEC = 3600;
 const MAX_LIVE_RADAR_FRAMES = 6;
 
 export function useRadarAnimation({
+  withoutGlobalCloudsRef,
   mapRef,
   overlaysRef,
   currentFrameTimestampRef,
@@ -450,7 +458,7 @@ export function useRadarAnimation({
     if (!map || !styleReadyRef.current) return;
 
     const rFrames = radarFramesRef.current;
-    const sFrames = satFramesRef.current;
+    const sFrames = withoutGlobalCloudsRef.current ? [] : satFramesRef.current;
 
     if (!rFrames || rFrames.length === 0 || index < 0 || index >= rFrames.length) return;
     const frameTime = rFrames[index];
@@ -542,15 +550,12 @@ export function useRadarAnimation({
         const satLayerId = `sat-layer-${timestamp}`;
 
         if (!loadedSatIdsRef.current[timestamp] && !map.getSource(satSourceId)) {
-          const rvHostEnc = encodeURIComponent(hostRef.current);
-          const rvPathEnc = encodeURIComponent(sFrame.path);
-
           try {
             map.addSource(satSourceId, {
               type: 'raster',
-              tiles: [`${satProxyBase()}/sat/{z}/{x}/{y}.png?host=${rvHostEnc}&path=${rvPathEnc}`],
+              tiles: [`${satProxyBase()}${globalCloudTilePath(hostRef.current, sFrame.path)}`],
               tileSize: 512,
-              maxzoom: 6
+              maxzoom: GLOBAL_CLOUDS_MAX_ZOOM
             });
 
             // Mateixa regla que `showSat` a applyFrameVisibility: amb un
@@ -575,7 +580,7 @@ export function useRadarAnimation({
                 'raster-resampling': 'linear',
                 'raster-fade-duration': 0
               },
-            }, Z_LAYERS.PIS_4_FILTER);
+            }, Z_LAYERS.PIS_3B_HD_CLOUDS);
 
             loadedSatIdsRef.current[timestamp] = satLayerId;
           } catch (e) {
@@ -695,7 +700,7 @@ export function useRadarAnimation({
         }
       });
     }
-  }, [mapRef, overlaysRef, safeRemoveLayerAndSource, styleReadyRef, hdTargetFor, isHdReady, lightningKeysFor]);
+  }, [mapRef, overlaysRef, safeRemoveLayerAndSource, styleReadyRef, hdTargetFor, isHdReady, lightningKeysFor, withoutGlobalCloudsRef]);
 
   // CORRECCIÓ: quan el dispositiu perd el context WebGL, useMapLifecycle
   // destrueix el mapa i en crea un de nou, però aquest hook no es remunta:
@@ -732,6 +737,13 @@ export function useRadarAnimation({
       (safeIndex + 3) % rFramesCount
     ];
     activeIndices.forEach(idx => ensureFrameLoaded(idx));
+
+    // Fora l'IR global, que es torna a crear quan torna a fer falta (vegeu withoutGlobalCloudsRef).
+    if (withoutGlobalCloudsRef.current && Object.keys(loadedSatIdsRef.current).length > 0) {
+      Object.keys(loadedSatIdsRef.current).forEach((ts) => safeRemoveLayerAndSource(map, `sat-layer-${ts}`, `sat-src-${ts}`));
+      loadedSatIdsRef.current = {};
+      lastTargetIdsRef.current.sat = null;
+    }
 
     // CORRECCIÓ (Fase 3): detecció de transició ON->OFF per agència HD i
     // alliberament immediat de VRAM (veure pruneHdAgency més amunt).
@@ -895,7 +907,7 @@ export function useRadarAnimation({
       });
     }
     lastTargetIdsRef.current.lightning = lightningIds;
-  }, [ensureFrameLoaded, formatTime, mapRef, overlaysRef, syncAtmosphere, syncLighting, currentFrameTimestampRef, timeDisplayRef, pruneHdAgency, pruneUnneededHd, pruneLightning, styleReadyRef, hdTargetFor, isHdReady, pickReadyHdKey, lightningKeysFor]);
+  }, [ensureFrameLoaded, formatTime, mapRef, overlaysRef, syncAtmosphere, syncLighting, currentFrameTimestampRef, timeDisplayRef, pruneHdAgency, pruneUnneededHd, pruneLightning, styleReadyRef, hdTargetFor, isHdReady, pickReadyHdKey, lightningKeysFor, withoutGlobalCloudsRef, safeRemoveLayerAndSource]);
 
   // /hd/meteosat/latest o /hd/{goes|himawari}/latest han canviat (primera
   // resposta, franja nova o una altra capa): fora les capes que ja no toquen i

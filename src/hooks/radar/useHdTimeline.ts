@@ -75,6 +75,8 @@ async function loadLatest<T>(path: string, schema: z.ZodMiniType<T>): Promise<Lo
 function useSlotTimeline<T>(enabled: boolean, path: string, schema: z.ZodMiniType<T>) {
   const timelineRef = useRef<SlotTimelineState<T>>({ status: 'idle', timeline: null, nowSec: 0 });
   const [version, setVersion] = useState(0);
+  // La mateixa informació, per a qui decideix coses en renderitzar (useCloudSatellite).
+  const [state, setState] = useState<SlotTimelineState<T>>({ status: 'idle', timeline: null, nowSec: 0 });
 
   useEffect(() => {
     if (!enabled) return;
@@ -90,6 +92,7 @@ function useSlotTimeline<T>(enabled: boolean, path: string, schema: z.ZodMiniTyp
       timelineRef.current = loaded.ok
         ? { status: 'ready', timeline: loaded.value, nowSec: Math.floor(Date.now() / 1000) }
         : { status: 'failed', timeline: null, nowSec: Math.floor(Date.now() / 1000) };
+      setState(timelineRef.current);
       setVersion((v) => v + 1);
     };
 
@@ -101,7 +104,7 @@ function useSlotTimeline<T>(enabled: boolean, path: string, schema: z.ZodMiniTyp
     };
   }, [enabled, path, schema]);
 
-  return { timelineRef, version };
+  return { timelineRef, version, state };
 }
 
 export function useHdTimeline(enabled: boolean) {

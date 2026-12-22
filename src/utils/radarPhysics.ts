@@ -99,6 +99,9 @@ export const Z_LAYERS = {
   PIS_1_TOPO: 'z-index-topo',
   PIS_2_SURFACE: 'z-index-nasa-fires',
   PIS_3_LOW_ATMOS: 'z-index-clouds',
+  // Àncora entre l'IR global (per sota) i els satèl·lits HD en infraroig (per sobre): una imatge global afegida més tard
+  // (n'hi ha una de nova cada hora) mai tapa la del satèl·lit triat.
+  PIS_3B_HD_CLOUDS: 'z-index-hd-clouds',
   PIS_4_FILTER: 'layer-night',
   // Línies de costa i de fronteres que acompanyen les Masses d'aire (imatge
   // opaca: sense elles no se sap on cau cada cosa). Les capes d'Airmass
@@ -173,6 +176,28 @@ export const getCloudSource = (o: Overlays): CloudSource =>
         : o.satIR ? 'global'
           : 'none';
 
+/**
+ * Les capes que es dibuixen quan els «Núvols» no surten de l'IR global, sinó d'un satèl·lit HD (useCloudSatellite).
+ * Sempre en infraroig, com el global: el color és una fotografia opaca que taparia el mapa. L'elecció de l'usuari no
+ * canvia: al menú i a les preferències continua sent «Núvols».
+ */
+export const withCloudSatellite = (o: Overlays, agency: HdAgency): Overlays =>
+  getCloudSource(o) !== 'global' ? o : {
+    ...o,
+    satIR: false,
+    hdMeteosat: agency === 'meteosat',
+    hdGoes: agency === 'goes',
+    hdHimawari: agency === 'himawari',
+    hdColour: false
+  };
+
+// --- IR GLOBAL ---
+/** L'IR global fa uns 8 km per píxel: més a prop, Mapbox amplia la tessel·la. */
+export const GLOBAL_CLOUDS_MAX_ZOOM = 6;
+/** Ruta del worker de satèl·lit d'una tessel·la de l'IR global («z/x/y», o la plantilla per a Mapbox). */
+export const globalCloudTilePath = (host: string, framePath: string, tile = '{z}/{x}/{y}'): string =>
+  `/sat/${tile}.png?host=${encodeURIComponent(host)}&path=${encodeURIComponent(framePath)}`;
+
 // --- ZOOM DE LES CAPES ---
 // El radar s'obre a z7 sobre el lloc, el zoom de la pluja. Els satèl·lits HD i
 // les masses d'aire d'alçada fan uns 3 km per píxel, que és z5 amb tessel·les
@@ -238,6 +263,12 @@ export const hdAgencyForPoint = (lat: number, lon: number): HdAgency => {
   return (pool.length ? pool : agencies).reduce((best, a) => (distance(a) < distance(best) ? a : best));
 };
 
+/** Tot el que es veu ([oest, sud, est, nord]) és a la zona de Meteosat: els «Núvols» en surten (useCloudSatellite). */
+export const isMeteosatOnlyView = ([west, south, east, north]: [number, number, number, number], layer: 'mtg' | 'msg' = 'mtg'): boolean => {
+  const [w, s, e, n] = layer === 'msg' ? MSG_BOUNDS : MTG_BOUNDS;
+  return west <= east && west >= w && east <= e && south >= s && north <= n;
+};
+
 // Variant de la font HD: MTG (Meteosat-12, imatge cada 10 min), MTG en color
 // (GeoColour), MSG (el Meteosat actual, reserva fins al 2027) o GIBS
 // (GOES/Himawari via NASA, cada 10 min), en IR o en color (GeoColor, només
@@ -278,7 +309,8 @@ interface HdVariantConfig {
 // fins a la resolució real: el nivell 6 a l'IR (2 km) i el 7 a GeoColor
 // (~1 km); més amunt Mapbox amplia sense demanar més tessel·les.
 export const HD_VARIANTS: Record<HdVariant, HdVariantConfig> = {
-  mtg: { cadenceSec: 600, route: 'hd/mtg/v1', bounds: MTG_BOUNDS, saturation: -1, contrast: 0.47, brightnessMin: 0.16 },
+  // maxzoom 6: 0,9 km per píxel a 41° N, i la imatge en fa uns 2. Al zoom del radar (z7), una quarta part de tessel·les.
+  mtg: { cadenceSec: 600, route: 'hd/mtg/v1', bounds: MTG_BOUNDS, maxzoom: 6, saturation: -1, contrast: 0.47, brightnessMin: 0.16 },
   mtgColour: { cadenceSec: 600, route: 'hd/mtg/geocolour/v1', bounds: MTG_BOUNDS, saturation: 0, contrast: 0, brightnessMin: 0, colour: true },
   msg: { cadenceSec: 900, route: 'hd/meteosat', bounds: MSG_BOUNDS, saturation: -1, contrast: 0.3, brightnessMin: 0 },
   gibs: { cadenceSec: 600, route: 'hd/gibs/v1', gibsProduct: 'ir', tileSize: 256, minzoom: 3, maxzoom: 6, saturation: 0, contrast: 0.3, brightnessMin: 0 },

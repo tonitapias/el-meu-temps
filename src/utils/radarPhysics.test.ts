@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeAirmassSlot, airmassSourceForPoint, AirmassLatestSchema, HD_VARIANTS, computeMeteosatSlot, computeGibsSlot, computeLightningSlots, computeAmericasLightningSlots, GibsTimelineSchema, HdTimelineSchema, HD_BOUNDS, LightningLatestSchema, getNasaFiresWmsUrl, hdAgencyForPoint, getCloudSource, radarOpeningZoom, tempLevelOf, pressureTempMaxZoom, hasUpperTemperature } from './radarPhysics';
+import { computeAirmassSlot, airmassSourceForPoint, AirmassLatestSchema, HD_VARIANTS, computeMeteosatSlot, computeGibsSlot, computeLightningSlots, computeAmericasLightningSlots, GibsTimelineSchema, HdTimelineSchema, HD_BOUNDS, LightningLatestSchema, getNasaFiresWmsUrl, hdAgencyForPoint, getCloudSource, radarOpeningZoom, tempLevelOf, pressureTempMaxZoom, hasUpperTemperature, withCloudSatellite, globalCloudTilePath, isMeteosatOnlyView } from './radarPhysics';
 
 // Franges de la capa HD: Meteosat amb hores pròpies (MTG cada 10 min, MSG de
 // reserva cada 15) i GOES/Himawari amb les franges de GIBS (cada 10 min).
@@ -237,6 +237,43 @@ describe('getCloudSource', () => {
 
 // Aire fred en alçada (Airmass): MSG cada 15 min a la seva zona i el mosaic
 // global cada 3 h a la resta i de reserva.
+describe('withCloudSatellite', () => {
+  const base = { precip: true, satIR: false, hdGoes: false, hdMeteosat: false, hdHimawari: false, night: true, labels: false, nasaReal: false, nasaFires: false, terrain3D: false, lightning: true, hdColour: true, airmass: false, airmassSurface: false, temperatureUpper: false, temperatureMid: false, isobars: false, isobarsUpper: false };
+  it('canvia els núvols globals pel satèl·lit HD del lloc, en infraroig, i no toca res més', () => {
+    const global = { ...base, satIR: true };
+    expect(withCloudSatellite(global, 'meteosat')).toEqual({ ...base, hdMeteosat: true, hdColour: false });
+    expect(withCloudSatellite(global, 'goes')).toEqual({ ...base, hdGoes: true, hdColour: false });
+    expect(withCloudSatellite(global, 'himawari')).toEqual({ ...base, hdHimawari: true, hdColour: false });
+    expect(global.satIR).toBe(true);
+  });
+  it("si l'usuari no té els núvols globals, no hi fa res", () => {
+    for (const o of [base, { ...base, hdGoes: true }, { ...base, airmass: true }]) expect(withCloudSatellite(o, 'meteosat')).toBe(o);
+  });
+});
+
+describe('isMeteosatOnlyView', () => {
+  it('només quan tot el que es veu és a la zona de Meteosat', () => {
+    expect(isMeteosatOnlyView([-1, 40, 5, 43])).toBe(true);        // Catalunya, al zoom del radar
+    expect(isMeteosatOnlyView([-38, 10, 58, 70])).toBe(true);      // Europa sencera
+    expect(isMeteosatOnlyView([-45, 20, 50, 65])).toBe(false);     // en surt per l'oest
+    expect(isMeteosatOnlyView([20, 60, 40, 74])).toBe(false);      // en surt pel nord
+    expect(isMeteosatOnlyView([-77, 39, -71, 43])).toBe(false);    // Nova York
+    expect(isMeteosatOnlyView([-180, -85, 180, 85])).toBe(false);  // el món
+    expect(isMeteosatOnlyView([50, 0, -170, 40])).toBe(false);     // passa la línia de canvi de data
+  });
+  it('MSG, la reserva, no arriba al nord de 66,4°', () => {
+    expect(isMeteosatOnlyView([25, 69, 27, 71])).toBe(true);
+    expect(isMeteosatOnlyView([25, 69, 27, 71], 'msg')).toBe(false);
+  });
+});
+
+describe('globalCloudTilePath', () => {
+  it('codifica la font i el camí; sense tessel·la, la plantilla de Mapbox', () => {
+    expect(globalCloudTilePath('https://api.librewxr.net', '/v2/satellite/1')).toBe('/sat/{z}/{x}/{y}.png?host=https%3A%2F%2Fapi.librewxr.net&path=%2Fv2%2Fsatellite%2F1');
+    expect(globalCloudTilePath('https://api.librewxr.net', '/v2/satellite/1', '6/32/23')).toMatch(/^\/sat\/6\/32\/23\.png\?/);
+  });
+});
+
 describe('airmassSourceForPoint', () => {
   it('MSG dins la seva zona (Europa, Àfrica); el mosaic a la resta', () => {
     expect(airmassSourceForPoint(41.4, 2.2)).toBe('msg'); // Barcelona

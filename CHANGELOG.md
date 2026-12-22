@@ -1,8 +1,21 @@
 # Registre de canvis
 
-Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.86.0...v3.87.0](https://github.com/tonitapias/meteoai/compare/v3.86.0...v3.87.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
+Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.87.0...v3.88.0](https://github.com/tonitapias/meteoai/compare/v3.87.0...v3.88.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
 
 Les seccions «Millores publicades entre la vX i la vY» recullen el que es va publicar sense canviar de versió. Les de la v3.26.0 i la v3.9.9, al final, són les notes de les primeres *releases*, tal com es van escriure.
+
+## ☁️ Novetats de la v3.88.0: els núvols de Meteosat, a Europa i l'Àfrica
+
+- **Sense quadres.** Els **Núvols** del radar són ara els de Meteosat-12 a Europa i l'Àfrica: píxels d'uns 2 km en lloc de blocs de 6 × 8 km sobre Catalunya, i una imatge cada 10 minuts en lloc d'una cada hora. S'animen amb la pluja.
+- **La font que toca, sola.** En moure el mapa fora de la zona de Meteosat, o en allunyar-lo fins a veure'n més, hi torna el compost global de LibreWXR. La línia de sota les imatges de fons diu quina font es veu. Ni la càmera ni el que tens triat no canvien.
+- **Amb reserva.** Si Meteosat falla, els núvols passen a LibreWXR; si falla LibreWXR, al satèl·lit d'alta resolució més proper (Meteosat, GOES o Himawari). Abans, sense LibreWXR el mapa es quedava sense núvols. Quan la font torna, hi torna també el mapa.
+- **Els Núvols HD s'obren en color.** Amb Meteosat i GOES, l'infraroig continua a un toc; Himawari només en té. Si ja feies servir els Núvols HD en infraroig, continuen així.
+- **I sense restes a sota.** Amb Meteosat HD, el compost global només es dibuixa on el satèl·lit no arriba. També s'arregla que una imatge global carregada més tard podia tapar la del satèl·lit triat.
+- Als quatre idiomes.
+
+## 🛠️ Millores publicades entre la v3.87.0 i la v3.88.0
+
+- **La cota de neu, més encertada a les muntanyes.** Al Pirineu, a Suïssa i els Alps del voltant, i al nord i al centre d'Àustria, la isoterma de 0 °C és ara la mitjana de dos models en lloc d'un de sol, que sovint la deixava massa alta: a les valls del Pirineu nevava i l'app hi posava pluja. En surten la cota de neu, les icones, la neu acumulada, els gràfics i el text de la IA. Comprovat amb les estacions del Meteocat (40 al Pirineu, cinc hiverns: gairebé un terç menys d'hores de neu no vistes), de MeteoSwiss i de GeoSphere Austria.
 
 ## ✈️ Novetats de la v3.87.0: el corrent en jet, al mapa de vent
 
