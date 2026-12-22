@@ -244,7 +244,7 @@ const LAYER_PREFIX = 'wind-colors-';
 const OUTLINES_ID = 'wind-outlines';
 
 // Costa i fronteres per sobre dels colors: sense, i amb el mapa sense noms (com el deixa el radar de fàbrica), no se
-// sap on s'és. Les mateixes línies que la capa de costa de les Masses d'aire (useMapLifecycle), que fora d'aquesta
+// sap on s'és. Les mateixes línies que la capa de costa del radar (useMapLifecycle), que fora d'aquesta
 // capa és amagada; se'n copien el filtre i el color perquè siguin idèntiques.
 function ensureOutlines(map: Map) {
   if (map.getLayer(OUTLINES_ID) || !map.getSource('outline-src')) return;
