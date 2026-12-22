@@ -1,8 +1,26 @@
 # Registre de canvis
 
-Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.87.0...v3.88.0](https://github.com/tonitapias/meteoai/compare/v3.87.0...v3.88.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
+Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.88.0...v3.89.0](https://github.com/tonitapias/meteoai/compare/v3.88.0...v3.89.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
 
 Les seccions «Millores publicades entre la vX i la vY» recullen el que es va publicar sense canviar de versió. Les de la v3.26.0 i la v3.9.9, al final, són les notes de les primeres *releases*, tal com es van escriure.
+
+## 🌧️ Novetats de la v3.89.0: la barra de temps nova, amb una hora de projecció de la pluja
+
+- **Una barra que ensenya el temps.** La del radar i la del vent són ara la mateixa: una columna per hora amb la pluja o el vent, amb els colors del mapa, i una línia que marca «ara». Es veu d'un cop d'ull quan ha plogut i quan bufarà més, i s'hi arrossega el dit. Al mòbil fa el mateix d'alt que la d'abans.
+- **Cap on va la pluja.** A partir d'«ara», fins a una hora de projecció: la pluja que hi ha, moguda en la direcció que porta. El mapa diu «PROJECCIÓ +30 MIN» i deixa a sota, en gris, la pluja d'ara. No és una previsió d'un model: no en fa néixer de nova i, com més lluny, menys fina. Amb el radar de reserva (RainViewer) no n'hi ha.
+- **El valor del centre del mapa.** La barra diu quant plou o quant bufa al lloc consultat i, si mous el mapa, al punt que queda al mig. Surt del valor exacte del radar i no del color, que es quedava curt, i va amb «≈»: el radar mesura la pluja a dalt, no la que arriba a terra.
+- **La neu, en centímetres.** Quan el radar dona neu, la barra hi posa un floc, les columnes porten el capdamunt blanc i la quantitat va en cm/h. És orientativa.
+- **L'hora del lloc.** Totes les hores del radar i del mapa de vent són les del lloc consultat, no les del dispositiu, i els dies també.
+- **Els avisos, més prudents.** L'avís de pluja que la previsió no té i l'etiqueta de la targeta d'Ara llegeixen també el valor exacte, i diuen la intensitat com un marge («de feble a moderada», «de moderada a forta»): comparat amb pluviòmetres, el radar sovint en veu més de la que cau.
+- **Les imatges noves entren soles** mentre el radar és obert; el botó de refresc ja no hi és.
+- Als quatre idiomes.
+
+## 🛠️ Millores publicades entre la v3.88.0 i la v3.89.0
+
+- **La pluja passa a RainViewer si les imatges de LibreWXR no arriben.** Abans, amb la llista d'hores publicada però sense imatges, el mapa quedava buit, com si no plogués.
+- **Els núvols tornen a Meteosat** encara que la llista d'imatges sigui vella o trigui a arribar.
+- **Es veuen la costa i les fronteres** amb l'infraroig d'Himawari i de GOES.
+- **El menú de capes es pot tancar** després de recarregar l'app.
 
 ## ☁️ Novetats de la v3.88.0: els núvols de Meteosat, a Europa i l'Àfrica
 
