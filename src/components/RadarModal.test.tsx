@@ -4,7 +4,8 @@
 // botó a la barra i el modal s'obre en el triat; per sota (o sense matchMedia, com a jsdom) hi ha les dues pestanyes.
 // El mapa és fals: aquí només compta el modal.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, act, fireEvent } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
 import RadarModal from './RadarModal';
 import { useModalHistory } from '../hooks/useModalHistory';
 import { TRANSLATIONS } from '../translations';
@@ -16,9 +17,13 @@ const mapMounts = vi.hoisted(() => ({ count: 0 }));
 vi.mock('./RadarMap', async () => {
   const { useEffect } = await import('react');
   return {
-    default: function FakeRadarMap({ view }: { view: string }) {
+    default: function FakeRadarMap({ view, showLayerMenu, setShowLayerMenu }: { view: string; showLayerMenu: boolean; setShowLayerMenu: (show: boolean) => void }) {
       useEffect(() => { mapMounts.count++; }, []);
-      return <div data-testid="radar-map" data-view={view} />;
+      return (
+        <div data-testid="radar-map" data-view={view}>
+          <button onClick={() => setShowLayerMenu(!showLayerMenu)}>{showLayerMenu ? 'Tanca les capes' : 'Obre les capes'}</button>
+        </div>
+      );
     }
   };
 });
@@ -196,5 +201,87 @@ describe('RadarModal: obrir i tancar sense bloquejar el frame', () => {
     unmount();
     await nextPaint();
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+// L'historial de debò de jsdom: `history.back()` hi arriba més tard, com al navegador. S'espera cada estat (no un temps
+// fix, que amb la màquina carregada no arribava).
+describe('RadarModal: el menú de capes i l’historial', () => {
+  const DASHBOARD = { dashboard: true };
+  const RADAR = { modalId: 'radarLive' };
+  const MENU = { modalId: 'radarLive', layerMenu: true };
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const until = (check: () => void) => waitFor(check, { timeout: 10000 });
+  const menuIs = (shown: 'obert' | 'tancat') => until(() => {
+    expect(screen.queryByRole('button', { name: 'Tanca les capes' }) ? 'obert' : 'tancat').toBe(shown);
+    expect(window.history.state).toEqual(shown === 'obert' ? MENU : RADAR);
+  });
+  const radarCloses = (onClose: () => void) => until(() => {
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(window.history.state).toEqual(DASHBOARD);
+  });
+  /** Obre el radar amb l'historial que deixen `entries` (la de sota de tot és el tauler). */
+  const open = async (entries: object[], strict = false) => {
+    window.history.pushState(DASHBOARD, '');
+    entries.forEach((state) => window.history.pushState(state, ''));
+    const onClose = vi.fn();
+    const modal = <RadarModal lat={41.39} lon={2.17} onClose={onClose} />;
+    render(strict ? <StrictMode>{modal}</StrictMode> : modal);
+    await until(() => expect(screen.getByTestId('radar-map')).toBeInTheDocument());
+    return onClose;
+  };
+
+  it('el menú s’obre i es tanca, i la creu del radar torna al tauler', async () => {
+    const onClose = await open([]);
+    await menuIs('tancat');
+    click('Obre les capes');
+    await menuIs('obert');
+    click('Tanca les capes');
+    await menuIs('tancat');
+
+    click(CA.closeWindow);
+    await radarCloses(onClose);
+  });
+
+  // Recarregar la pàgina amb el menú obert en deixa l'entrada a l'historial. En tornar a obrir el menú n'hi havia dues,
+  // i cada vegada que es tancava es tornava a obrir (22-12-2026).
+  it.each([false, true])('després de recarregar amb el menú obert, el menú es pot tancar i la creu tanca el radar (StrictMode: %s)', async (strict) => {
+    const onClose = await open([RADAR, MENU], strict);
+    await menuIs('tancat');
+    click('Obre les capes');
+    await menuIs('obert');
+    click('Tanca les capes');
+    await menuIs('tancat');
+
+    click(CA.closeWindow);
+    await radarCloses(onClose);
+  });
+
+  it('després de recarregar amb el menú obert, la creu tanca el radar amb un sol toc', async () => {
+    const onClose = await open([RADAR, MENU]);
+    click(CA.closeWindow);
+    await radarCloses(onClose);
+  });
+
+  it('amb dues entrades del menú (les que deixava l’error d’abans), el menú també es pot tancar', async () => {
+    const onClose = await open([RADAR, MENU, MENU]);
+    await menuIs('obert');
+    click('Tanca les capes');
+    await menuIs('tancat');
+
+    click(CA.closeWindow);
+    await radarCloses(onClose);
+  });
+
+  it('amb «endavant», el menú torna a sortir una vegada i es pot tancar', async () => {
+    await open([]);
+    click('Obre les capes');
+    await menuIs('obert');
+    click('Tanca les capes');
+    await menuIs('tancat');
+    act(() => { window.history.forward(); });
+    await menuIs('obert');
+    click('Tanca les capes');
+    await menuIs('tancat');
   });
 });
