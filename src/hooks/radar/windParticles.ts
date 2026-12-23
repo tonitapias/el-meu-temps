@@ -36,6 +36,8 @@ interface ScreenField {
   vx: Float32Array;
   vy: Float32Array;
   ok: Uint8Array;
+  /** Quina part de la Terra que es veu té vent llegit (0 a 1). */
+  share: number;
 }
 
 export interface WindParticleStats {
@@ -172,7 +174,10 @@ export class WindParticles {
     this.ctxs.forEach((ctx) => ctx.setTransform(dpr, 0, 0, dpr, 0, 0));
     this.clear();
     this.field = this.grid && w > 0 && h > 0 ? this.buildField(this.grid, w, h) : null;
-    const wanted = particleCountFor(w, h);
+    // Tantes com toca per la part que té vent. En allunyar el mapa (en passar al jet, per exemple), fins que arriba la
+    // graella nova només n'hi ha al tros d'abans: totes hi naixien, amuntegades, i s'hi quedaven uns segons més. En
+    // arribar, la part canvia i es tornen a repartir per tot arreu; amb una altra hora de la mateixa zona, no.
+    const wanted = Math.round(particleCountFor(w, h) * (this.field?.share ?? 1));
     if (reseed || wanted !== this.count) this.seed(wanted);
     this.updateLoop();
   }
@@ -186,6 +191,8 @@ export class WindParticles {
     const lon = new Float64Array(n);
     const lat = new Float64Array(n);
     const ok = new Uint8Array(n);
+    let onEarth = 0;
+    let withWind = 0;
     const vx = new Float32Array(n);
     const vy = new Float32Array(n);
     // Punt de la Terra sota cada node. Fora del globus (l'espai, a zoom baix) el mapa torna el punt de l'horitzó:
@@ -201,6 +208,7 @@ export class WindParticles {
         lon[k] = ll.lng;
         lat[k] = ll.lat;
         ok[k] = 1;
+        onEarth++;
       }
     }
     const uv = new Float32Array(2);
@@ -212,6 +220,7 @@ export class WindParticles {
           ok[k] = 0;
           continue;
         }
+        withWind++;
         // Com canvien lon i lat d'un píxel al del costat (diferències centrades, o d'un sol costat a les vores).
         const cl = c > 0 && ok[k - 1] ? k - 1 : k;
         const cr = c < cols - 1 && ok[k + 1] ? k + 1 : k;
@@ -239,7 +248,7 @@ export class WindParticles {
     }
     this.stats.fieldMs = Math.round((performance.now() - t0) * 10) / 10;
     this.stats.fieldCells = n;
-    return { cell, cols, rows, vx, vy, ok };
+    return { cell, cols, rows, vx, vy, ok, share: onEarth ? withWind / onEarth : 0 };
   }
 
   private seed(count: number) {
