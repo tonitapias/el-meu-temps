@@ -576,6 +576,21 @@ export function findCentres(
   return out;
 }
 
+/**
+ * Fins on arriben les línies (graus, nord o sud). El mapa s'acaba als 85,05°, i al globus Mapbox omple el casquet del pol estirant
+ * l'última fila de píxels: cada línia que hi arribava hi feia un raig gruixut, i entre totes, una estrella blanca. S'aturen una mica
+ * abans, amb prou marge per al gruix i el vorell amb el mapa allunyat del tot.
+ */
+export const LINE_MAX_LAT = 84.5;
+
+/** Les files d'una graella on es tracen línies: el suavitzat ja ha fet servir les de més enllà. */
+export function lineRows(grid: IsobarGrid, smooth: Float32Array): IsobarGrid {
+  const { nx, ny, lat0, dy } = grid;
+  const first = Math.max(0, Math.ceil((-LINE_MAX_LAT - lat0) / dy - 1e-6));
+  const end = Math.max(first, Math.min(ny, Math.floor((LINE_MAX_LAT - lat0) / dy + 1e-6) + 1));
+  return { ...grid, values: smooth.subarray(first * nx, end * nx), ny: end - first, lat0: lat0 + first * dy };
+}
+
 export interface BuildOptions {
   step: IsobarStep;
   iterations: number;
@@ -589,13 +604,14 @@ export interface BuildOptions {
 /** Suavitza, traça cada `step` hPa i arrodoneix; i hi afegeix els centres d'altes i baixes. En longitud i latitud. */
 export function buildIsobars(grid: IsobarGrid, { step, iterations, smoothKm = SMOOTH_KM, centres = false, inner }: BuildOptions): IsobarCollection {
   const smooth = smoothGrid(grid.values, grid.nx, grid.ny, grid.lat0, grid.dx, grid.dy, smoothKm);
+  const rows = lineRows(grid, smooth);
   const features: IsobarFeature[] = [];
-  for (const line of contourGrid(smooth, grid.nx, grid.ny, step)) {
+  for (const line of contourGrid(rows.values, rows.nx, rows.ny, step)) {
     if (line.points.length < 4) continue;
     const pts = chaikin(line.points, line.closed, iterations);
     const coordinates: [number, number][] = [];
     for (let i = 0; i < pts.length; i += 2) {
-      coordinates.push([round4(grid.lon0 + pts[i] * grid.dx), round4(grid.lat0 + pts[i + 1] * grid.dy)]);
+      coordinates.push([round4(rows.lon0 + pts[i] * rows.dx), round4(rows.lat0 + pts[i + 1] * rows.dy)]);
     }
     const value = Math.round(line.value);
     features.push({ type: 'Feature', properties: { value, k: isobarClass(value), major: isMajorIsobar(value) }, geometry: { type: 'LineString', coordinates } });

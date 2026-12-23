@@ -83,6 +83,15 @@ describe('buildIsotherms', () => {
     expect(buildIsotherms(tropics, 0).features).toEqual([]);
   });
 
+  it('prop del pol s’aturen abans de la vora del mapa, com les isobares', () => {
+    const nx = 41, ny = 29;
+    const values = new Float32Array(nx * ny);
+    for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) values[y * nx + x] = x - 12.5;
+    const fc = buildIsotherms({ values, nx, ny, lon0: 0, lat0: 80, dx: 0.25, dy: 0.25 }, 0);
+    expect(fc.features.map((f) => f.properties.value).sort((a, b) => a - b)).toEqual([-5, 0, 20]);
+    fc.features.forEach((f) => expect(Math.max(...f.geometry.coordinates.map(([, lat]) => lat))).toBe(84.5));
+  });
+
   it('les línies són les de la neu i la calor', () => {
     expect(ISOTHERM_LEVELS).toEqual([-5, 0, 20]);
   });

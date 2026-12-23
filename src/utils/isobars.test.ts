@@ -180,6 +180,22 @@ describe('buildIsobars', () => {
     expect(Math.max(...lats)).toBe(42.5);
   });
 
+  it.each([['nord', 80], ['sud', -87]])('al pol %s, les línies s’aturen abans de la vora del mapa (al globus hi feien una estrella)', (_pole, lat0) => {
+    // Pendent d'oest a est: les línies van de sud a nord i travessen tota la graella, de 80 a 87 graus.
+    const nx = 41, ny = 29;
+    const values = new Float32Array(nx * ny);
+    for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) values[y * nx + x] = 1000.5 + x;
+    const lines = linesOf(buildIsobars({ values, nx, ny, lon0: 0, lat0, dx: 0.25, dy: 0.25 }, { step: 4, iterations: 2, smoothKm: 0 }));
+    expect(lines).toHaveLength(10);
+    for (const line of lines) {
+      const lats = line.geometry.coordinates.map(([, lat]) => Math.abs(lat));
+      expect(Math.max(...lats)).toBe(84.5);
+      expect(Math.min(...lats)).toBe(80);
+      // Tallades, però al seu lloc: la de 1004 hPa, a 3,5 columnes.
+      expect(line.geometry.coordinates[0][0]).toBeCloseTo((line.properties.value - 1000.5) * 0.25, 4);
+    }
+  });
+
   it('amb 1 hPa surten totes les classes', () => {
     const nx = 9, ny = 4;
     const values = grid(nx, ny, (x) => 1010 + x);

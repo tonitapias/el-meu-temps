@@ -11,7 +11,7 @@
 // i sovint soroll del relleu. El 20-12-2026, l'anell més petit sobre Europa (la bossa freda del centre de França) en
 // feia uns 300. Tampoc als tròpics: allà fa uns 20 °C a 850 hPa tot l'any, i la línia de 20 °C hi fa ziga-zagues que
 // no volen dir res. Com els nuclis freds, a partir de ISOTHERM_MIN_LAT.
-import { chaikin, contourGrid, smoothGrid, ISOBAR_DOMAIN, type IsobarGrid } from './isobars';
+import { chaikin, contourGrid, lineRows, smoothGrid, ISOBAR_DOMAIN, type IsobarGrid } from './isobars';
 import type { WeatherUnit } from './formatters';
 
 /** Mateix model i fitxers que la temperatura a 850 hPa (ECMWF de 0,25°). */
@@ -56,26 +56,27 @@ const lengthKm = (points: number[], grid: IsobarGrid): number => {
 /** Suavitza, traça i arrodoneix les isotermes de ISOTHERM_LEVELS, en longitud i latitud, fora dels tròpics. */
 export function buildIsotherms(grid: IsobarGrid, iterations: number): IsothermCollection {
   const smooth = smoothGrid(grid.values, grid.nx, grid.ny, grid.lat0, grid.dx, grid.dy, ISOTHERM_SMOOTH_KM);
+  const rows = lineRows(grid, smooth);
   const features: IsothermFeature[] = [];
   const push = (value: number, coordinates: [number, number][]) => {
     if (coordinates.length >= 2) features.push({ type: 'Feature', properties: { value }, geometry: { type: 'LineString', coordinates } });
   };
-  for (const line of contourGrid(smooth, grid.nx, grid.ny, ISOTHERM_TRACE_STEP)) {
+  for (const line of contourGrid(rows.values, rows.nx, rows.ny, ISOTHERM_TRACE_STEP)) {
     // + 0: el 0 de sota zero (-0) també és el 0.
     const value = Math.round(line.value) + 0;
     if (!ISOTHERM_LEVELS.includes(value) || line.points.length < 4) continue;
-    if (line.closed && lengthKm(line.points, grid) < ISOTHERM_MIN_RING_KM) continue;
+    if (line.closed && lengthKm(line.points, rows) < ISOTHERM_MIN_RING_KM) continue;
     const pts = chaikin(line.points, line.closed, iterations);
     // Es talla on entra als tròpics: en surten trossos oberts.
     let run: [number, number][] = [];
     for (let i = 0; i < pts.length; i += 2) {
-      const lat = grid.lat0 + pts[i + 1] * grid.dy;
+      const lat = rows.lat0 + pts[i + 1] * rows.dy;
       if (Math.abs(lat) < ISOTHERM_MIN_LAT) {
         push(value, run);
         run = [];
         continue;
       }
-      run.push([round4(grid.lon0 + pts[i] * grid.dx), round4(lat)]);
+      run.push([round4(rows.lon0 + pts[i] * rows.dx), round4(lat)]);
     }
     push(value, run);
   }
