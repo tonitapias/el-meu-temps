@@ -22,6 +22,7 @@ export const en = {
   // Capçalera del radar quan hi ha projecció; {{span}} = «1 h» o «50 min».
   radarTitleSubProjection: "Live and {{span}} projection",
   windTabSub: "6-day forecast",
+  radarTitleSubForecast: "Temperature, 6-day forecast",
   layersTabActive_one: "{{count}} on",
   layersTabActive_other: "{{count}} on",
   layersTabNone: "None on",
@@ -177,6 +178,10 @@ export const en = {
   windModeWind: "Wind",
   windModeGusts: "Gusts",
   windModeJet: "Jet",
+  temperatureTimeline: "Temperature forecast time",
+  mapSpanLabel: "Hours shown",
+  mapSpanForecast: "6 days",
+  layerRadarOnly: "Radar only",
   legendGusts: "10 m gusts",
   legendJet: "Jet stream at {{hpa}} hPa",
   legendJetHint: "Below 100 km/h there is no jet. Where it bends towards the equator there is a trough, and where it breaks a cut-off low can form",

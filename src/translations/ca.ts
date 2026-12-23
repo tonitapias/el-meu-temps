@@ -20,6 +20,7 @@ export const ca = {
   // Capçalera del radar quan hi ha projecció; {{span}} = «1 h» o «50 min».
   radarTitleSubProjection: "En directe i {{span}} de projecció",
   windTabSub: "Previsió 6 dies",
+  radarTitleSubForecast: "Temperatura, previsió 6 dies",
   layersTabActive_one: "{{count}} activa",
   layersTabActive_other: "{{count}} actives",
   layersTabNone: "Cap activa",
@@ -176,6 +177,10 @@ export const ca = {
   windModeWind: "Vent",
   windModeGusts: "Ratxes",
   windModeJet: "Jet",
+  temperatureTimeline: "Hora de la previsió de temperatura",
+  mapSpanLabel: "Hores que es veuen",
+  mapSpanForecast: "6 dies",
+  layerRadarOnly: "Només al radar",
   legendGusts: "Ratxes a 10 m",
   legendJet: "Corrent en jet a {{hpa}} hPa",
   legendJetHint: "Per sota de 100 km/h no hi ha jet. On fa una corba cap a l'equador hi ha un tàlveg, i on es trenca s'hi pot despenjar una DANA",

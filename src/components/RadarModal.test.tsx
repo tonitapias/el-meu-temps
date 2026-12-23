@@ -17,12 +17,13 @@ const mapMounts = vi.hoisted(() => ({ count: 0 }));
 vi.mock('./RadarMap', async () => {
   const { useEffect } = await import('react');
   return {
-    default: function FakeRadarMap({ view, showLayerMenu, setShowLayerMenu, onProjectionChange, zone }: { zone?: { tz: string | null; fixedOffsetSec: number }; view: string; showLayerMenu: boolean; setShowLayerMenu: (show: boolean) => void; onProjectionChange: (minutes: number) => void }) {
+    default: function FakeRadarMap({ view, showLayerMenu, setShowLayerMenu, onProjectionChange, onForecastChange, zone }: { zone?: { tz: string | null; fixedOffsetSec: number }; view: string; showLayerMenu: boolean; setShowLayerMenu: (show: boolean) => void; onProjectionChange: (minutes: number) => void; onForecastChange: (on: boolean) => void }) {
       useEffect(() => { mapMounts.count++; }, []);
       return (
         <div data-testid="radar-map" data-view={view} data-zone={zone && `${zone.tz} ${zone.fixedOffsetSec}`}>
           <button onClick={() => setShowLayerMenu(!showLayerMenu)}>{showLayerMenu ? 'Tanca les capes' : 'Obre les capes'}</button>
           {[60, 50, 0].map((m) => <button key={m} onClick={() => onProjectionChange(m)}>{`projecció ${m}`}</button>)}
+          <button onClick={() => onForecastChange(true)}>temperatura a 6 dies</button>
         </div>
       );
     }
@@ -167,6 +168,13 @@ describe('RadarModal: obrir i tancar sense bloquejar el frame', () => {
       expect(title()).toBe(`${CA.btnRadar} ${CA.radarTabSub}`);
     });
 
+    it('amb la temperatura a 6 dies, la capçalera ho diu', async () => {
+      render(<RadarModal lat={41.39} lon={2.17} onClose={() => {}} />);
+      await nextPaint();
+      fireEvent.click(screen.getByText('temperatura a 6 dies'));
+      expect(screen.getByRole('dialog')).toHaveAccessibleName(`${CA.btnRadar} ${CA.radarTitleSubForecast}`);
+    });
+
     it('el botó Vent l\'obre directament en mode vent, amb el mateix mapa', async () => {
       mapMounts.count = 0;
       render(<RadarModal lat={41.39} lon={2.17} initialView="wind" onClose={() => {}} />);
@@ -176,6 +184,13 @@ describe('RadarModal: obrir i tancar sense bloquejar el frame', () => {
       expect(screen.queryByRole('tab')).toBeNull();
       expect(mapMounts.count).toBe(1);
     });
+  });
+
+  it('amb la temperatura a 6 dies, la pestanya Radar ja no diu «en directe»', async () => {
+    render(<RadarModal lat={41.39} lon={2.17} onClose={() => {}} />);
+    await nextPaint();
+    fireEvent.click(screen.getByText('temperatura a 6 dies'));
+    expect(screen.getByRole('tab', { name: `${CA.btnRadar} ${CA.windTabSub}` })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('per sota de 360 px, obert amb el Vent, la pestanya Vent és la triada', async () => {

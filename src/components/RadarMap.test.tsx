@@ -137,9 +137,30 @@ const windProbe = vi.hoisted(() => ({
   sampleAt: vi.fn(async (_lat: number, _lon: number) => null as unknown)
 }));
 vi.mock('../hooks/radar/useWindField', () => ({
-  useWindField: () => ({ state: windProbe.state, label: null, validSec: null, readyAtSec: windProbe.readyAtSec, chain: null, sampleAt: windProbe.sampleAt }),
-  useWindTimeline: (_enabled: boolean, nowSec: number) => [nowSec]
+  useWindField: () => ({ state: windProbe.state, label: null, validSec: null, readyAtSec: windProbe.readyAtSec, chain: null, sampleAt: windProbe.sampleAt })
 }));
+// Les hores de les barres de previsió, sense preguntar fins on arriba el model.
+const tempSteps = vi.hoisted(() => ({ surface: [] as number[], mid: [] as number[] }));
+vi.mock('../hooks/radar/useForecastTimeline', () => ({
+  useWindTimeline: (_enabled: boolean, nowSec: number) => [nowSec],
+  useTemperatureTimeline: (_enabled: boolean, _nowSec: number, level: string) => (level === 'mid' ? tempSteps.mid : tempSteps.surface)
+}));
+// La temperatura i les isobares són les de debò, llevat que una prova hi posi un doble (sempre el mateix tota la prova).
+const tempProbe = vi.hoisted(() => ({
+  fake: null as null | ((p: { frameTimestamp: number | null; level?: string; prefetchSecs?: ReadonlyArray<number> }) => unknown),
+  isobars: null as null | ((p: { frameTimestamp: number | null; enabled: boolean }) => unknown)
+}));
+vi.mock('../hooks/radar/useSurfaceTemperature', async (orig) => {
+  const real = await orig<typeof import('../hooks/radar/useSurfaceTemperature')>();
+  const useSurfaceTemperature: typeof real.useSurfaceTemperature = (p) =>
+    (tempProbe.fake ? tempProbe.fake(p) as ReturnType<typeof real.useSurfaceTemperature> : real.useSurfaceTemperature(p));
+  return { ...real, useSurfaceTemperature };
+});
+vi.mock('../hooks/radar/useIsobars', async (orig) => {
+  const real = await orig<typeof import('../hooks/radar/useIsobars')>();
+  const useIsobars: typeof real.useIsobars = (p) => (tempProbe.isobars ? tempProbe.isobars(p) as ReturnType<typeof real.useIsobars> : real.useIsobars(p));
+  return { ...real, useIsobars };
+});
 
 vi.mock('../utils/radarSampling', async (orig) => ({
   ...(await orig<typeof import('../utils/radarSampling')>()),
@@ -1813,5 +1834,169 @@ describe('RadarMap — bloqueig de sat.meteotoniai.com', () => {
       tiles: [`${SAT_PROXY_FALLBACK_URL}/lightning/v1/${LIGHTNING_LATEST}/{z}/{x}/{y}.png`]
     });
     expect(onFallback(map)).toBe(true);
+  });
+});
+
+describe('«Radar · 6 dies»: la previsió de la temperatura', () => {
+  const HOUR = 3600;
+  // Què ha demanat el mapa a la temperatura i a les isobares, i quines hores ja es veuen.
+  let asked: Array<{ frameTimestamp: number | null; level?: string; prefetchSecs?: ReadonlyArray<number> }>;
+  let isobarHours: Array<number | null>;
+  let ready: Set<number>;
+  let isobarState: 'loading' | 'ready';
+  const sampleAt = vi.fn(async () => ({ kind: 'temperature', celsius: 7.4, label: 'AROME HD', validSec: T0 }));
+
+  beforeEach(() => {
+    asked = [];
+    isobarHours = [];
+    ready = new Set();
+    isobarState = 'ready';
+    tempSteps.surface = [0, 1, 2, 3, 4, 5].map((k) => T0 + k * HOUR);
+    tempSteps.mid = [0, 3, 6].map((k) => T0 + k * HOUR);
+    tempProbe.fake = (p) => {
+      asked.push(p);
+      const at = p.frameTimestamp;
+      const isReady = at !== null && ready.has(at);
+      return { state: isReady ? 'ready' : 'loading', label: 'AROME HD', validSec: at, readyAtSec: isReady ? at : null, chain: null, sampleAt };
+    };
+    tempProbe.isobars = (p) => {
+      if (p.enabled) isobarHours.push(p.frameTimestamp);
+      return { state: p.enabled ? isobarState : 'off', validSec: p.frameTimestamp, step: 4, level: 'surface' };
+    };
+    window.localStorage.setItem('meteoai_radar_layers', JSON.stringify({ clouds: 'airmass', airmassSurface: true, isobars: true, night: true, lightning: true }));
+  });
+  afterEach(() => { tempProbe.fake = null; tempProbe.isobars = null; });
+
+  const bar = () => screen.getByRole('slider', { name: CA.temperatureTimeline });
+  const play = () => within(screen.getByTestId('temperature-timeline')).queryByLabelText(CA.btnPlay);
+  const lastAsked = () => asked[asked.length - 1];
+  const wait = (ms: number) => act(async () => { await sleep(ms); });
+  const visibleRain = (m: FakeMapInstance) => visibleTargets(m, 'rad-layer-', 0.5);
+  const open = async (props: Partial<Parameters<typeof RadarMap>[0]> = {}) => {
+    const base = { lat: 41.4, lon: 2.17, view: 'radar' as const, windOpenedAtSec: T0, showLayerMenu: false, setShowLayerMenu: () => {}, ...props };
+    const utils = render(<RadarMap {...base} />);
+    const map = maps()[maps().length - 1];
+    await act(async () => { map.emit('load'); await sleep(50); });
+    return { map, rerender: (next: Partial<Parameters<typeof RadarMap>[0]>) => utils.rerender(<RadarMap {...base} {...next} />) };
+  };
+
+  it('sense la temperatura no hi ha el botó', async () => {
+    window.localStorage.clear();
+    await open();
+    expect(screen.queryByTestId('map-span')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('temperature-timeline')).not.toBeInTheDocument();
+  });
+
+  it('«6 dies» canvia la barra, amaga la pluja i els llamps i porta les isobares a la mateixa hora; «Radar» ho desfà', async () => {
+    const onForecastChange = vi.fn();
+    const { map } = await open({ onForecastChange });
+    expect(visibleRain(map)).toHaveLength(1);
+    expect(screen.getByRole('slider', { name: CA.radarTimeline })).toBeInTheDocument();
+
+    await press('button', CA.mapSpanForecast);
+    expect(onForecastChange).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByRole('slider', { name: CA.radarTimeline })).not.toBeInTheDocument();
+    expect(visibleRain(map)).toEqual([]);
+    expect(map.layers.filter((l) => l.id.startsWith('ltg-') && Number(l.paint['raster-opacity']) > 0.01)).toEqual([]);
+    expect(lastAsked().frameTimestamp).toBe(T0);
+
+    fireEvent.change(bar(), { target: { value: '3' } });
+    await wait(200);
+    expect(lastAsked().frameTimestamp).toBe(T0 + 3 * HOUR);
+    expect(isobarHours[isobarHours.length - 1]).toBe(T0 + 3 * HOUR);
+
+    await press('button', CA.btnRadar);
+    expect(onForecastChange).toHaveBeenLastCalledWith(false);
+    expect(screen.getByRole('slider', { name: CA.radarTimeline })).toBeInTheDocument();
+    expect(visibleRain(map)).toHaveLength(1);
+    expect(map.errors).toEqual([]);
+  });
+
+  it('en arrossegar la barra, les hores per on es passa no es demanen', async () => {
+    await open();
+    await press('button', CA.mapSpanForecast);
+    await wait(150);
+    asked = [];
+    for (const v of ['1', '2', '3', '4']) fireEvent.change(bar(), { target: { value: v } });
+    await wait(250);
+    expect([...new Set(asked.map((p) => p.frameTimestamp))]).toEqual([T0, T0 + 4 * HOUR]);
+  });
+
+  it('la reproducció espera que cada hora es vegi, i demana per avançat les següents', async () => {
+    const { rerender } = await open();
+    await press('button', CA.mapSpanForecast);
+    fireEvent.click(play()!);
+    await wait(1300);
+    // L'hora encara es llegeix: no avança.
+    expect(bar()).toHaveValue('0');
+    expect(lastAsked().prefetchSecs).toEqual([1, 2, 3, 4].map((k) => T0 + k * HOUR));
+    ready.add(T0);
+    // El doble no avisa quan canvia: es torna a dibuixar el mapa perquè el miri.
+    rerender({ setShowLayerMenu: () => {} });
+    await wait(1200);
+    expect(bar()).toHaveValue('1');
+    await wait(1200);
+    expect(bar()).toHaveValue('1');
+  }, 20000);
+
+  it('l\'última hora atura la reproducció, i tornar a reproduir comença pel principi', async () => {
+    tempSteps.surface = [T0, T0 + HOUR];
+    ready = new Set(tempSteps.surface);
+    await open();
+    await press('button', CA.mapSpanForecast);
+    fireEvent.click(play()!);
+    await wait(1200);
+    expect(bar()).toHaveValue('1');
+    expect(play()).not.toBeInTheDocument();
+    await wait(1200);
+    expect(bar()).toHaveValue('1');
+    expect(play()).toBeInTheDocument();
+    fireEvent.click(play()!);
+    expect(bar()).toHaveValue('0');
+  }, 20000);
+
+  it('el valor de la barra és el que diu el mapa quan l\'hora ja es veu', async () => {
+    ready.add(T0);
+    await open();
+    await press('button', CA.mapSpanForecast);
+    await wait(100);
+    expect(bar().getAttribute('aria-valuetext')).toMatch(/7°$/);
+  });
+
+  it('passar al vent torna al radar: en sortir-ne no queda la previsió', async () => {
+    const onForecastChange = vi.fn();
+    const { rerender } = await open({ onForecastChange });
+    await press('button', CA.mapSpanForecast);
+    rerender({ onForecastChange, view: 'wind' });
+    await wait(30);
+    expect(screen.queryByTestId('map-span')).not.toBeInTheDocument();
+    expect(onForecastChange).toHaveBeenLastCalledWith(false);
+    rerender({ onForecastChange, view: 'radar' });
+    await wait(30);
+    expect(screen.getByRole('slider', { name: CA.radarTimeline })).toBeInTheDocument();
+  });
+
+  it('al menú, el que és només del radar no es pot tocar; en treure la temperatura, es torna al radar', async () => {
+    const { rerender } = await open();
+    await press('button', CA.mapSpanForecast);
+    rerender({ showLayerMenu: true });
+    await wait(30);
+    expect(screen.getAllByText(CA.layerRadarOnly).length).toBeGreaterThan(0);
+    await press('radio', 'Núvols HD');
+    expect(screen.queryByTestId('map-span')).not.toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: CA.radarTimeline })).toBeInTheDocument();
+  });
+
+  it('en canviar de nivell es queda a l\'hora que es mirava', async () => {
+    const { rerender } = await open();
+    await press('button', CA.mapSpanForecast);
+    fireEvent.change(bar(), { target: { value: '4' } });
+    await wait(200);
+    rerender({ showLayerMenu: true });
+    await wait(30);
+    await press('radio', /^850 hPa/);
+    await wait(200);
+    // A 850 hPa hi ha les 0, 3 i 6 h: la més propera a la quarta.
+    expect(lastAsked()).toMatchObject({ level: 'mid', frameTimestamp: T0 + 3 * HOUR });
   });
 });

@@ -21,6 +21,7 @@ export const es = {
   // Capçalera del radar quan hi ha projecció; {{span}} = «1 h» o «50 min».
   radarTitleSubProjection: "En directo y {{span}} de proyección",
   windTabSub: "Previsión 6 días",
+  radarTitleSubForecast: "Temperatura, previsión 6 días",
   layersTabActive_one: "{{count}} activa",
   layersTabActive_other: "{{count}} activas",
   layersTabNone: "Ninguna activa",
@@ -176,6 +177,10 @@ export const es = {
   windModeWind: "Viento",
   windModeGusts: "Rachas",
   windModeJet: "Jet",
+  temperatureTimeline: "Hora de la previsión de temperatura",
+  mapSpanLabel: "Horas que se ven",
+  mapSpanForecast: "6 días",
+  layerRadarOnly: "Solo en el radar",
   legendGusts: "Rachas a 10 m",
   legendJet: "Corriente en chorro a {{hpa}} hPa",
   legendJetHint: "Por debajo de 100 km/h no hay chorro. Donde se curva hacia el ecuador hay una vaguada, y donde se rompe se puede descolgar una DANA",

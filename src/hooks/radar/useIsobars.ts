@@ -70,6 +70,8 @@ const runJob = (job: Omit<IsobarJob, 'id'>): Promise<IsobarResult> => {
 
 // --- Resultats ja traçats (enllaços blob:), per hora i zona: l'animació va i ve entre dues hores del model ---
 const MAX_CACHED = 4;
+// Hores llegides per avançat que es recorden, per no repetir-les a cada pas de la reproducció.
+const MAX_PREFETCHED = 24;
 const traced = new globalThis.Map<string, string>();
 let appliedUrl: string | null = null;
 const remember = (key: string, url: string) => {
@@ -124,14 +126,18 @@ interface Params {
   theme: IsobarTheme;
   /** Lletres d'alta i baixa de l'idioma (A/B, H/L, A/D). */
   letters: { high: string; low: string };
+  /** Hores que es llegeixen per avançat un cop es veu la d'ara (la previsió a 6 dies, en reproduir). */
+  prefetchSecs?: ReadonlyArray<number>;
 }
+
+const NO_SECS: ReadonlyArray<number> = [];
 
 const boundsOf = (map: Map): Bounds | null => {
   const b = map.getBounds();
   return b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null;
 };
 
-export function useIsobars({ mapRef, styleReadyRef, webglKey, enabled, level, frameTimestamp, theme, letters }: Params): IsobarStatus {
+export function useIsobars({ mapRef, styleReadyRef, webglKey, enabled, level, frameTimestamp, theme, letters, prefetchSecs = NO_SECS }: Params): IsobarStatus {
   // Hores de l'última passada del model, i quan es van llegir (l'hora que es mostra si encara no hi ha fotograma).
   const [latest, setLatest] = useState<{ meta: SpatialLatest; loadedSec: number } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -272,6 +278,46 @@ export function useIsobars({ mapRef, styleReadyRef, webglKey, enabled, level, fr
       map.off('idle', onIdle);
     };
   }, [wantedKey, level, valid, cover, latest, mapRef, styleReadyRef]);
+
+  // 3b. Lectura per avançat de les hores següents, un cop la d'ara ja es veu: el fitxer queda a la memòria de blocs de la
+  // biblioteca i, en arribar-hi, només cal traçar-les.
+  const isShown = shown !== null && shown.key === wantedKey;
+  const prefetchKey = prefetchSecs.join(',');
+  const prefetchedRef = useRef<Set<string>>(new Set());
+  const readingRef = useRef<globalThis.Map<string, AbortController>>(new globalThis.Map());
+  useEffect(() => {
+    const lib = libRef.current;
+    const reading = readingRef.current;
+    const done = prefetchedRef.current;
+    const keyOf = (time: string) => `${level}|${time}|${cover?.read.join(',')}`;
+    const next = prefetchKey && latest && cover
+      ? prefetchKey.split(',').flatMap((sec) => nearestValidTime(latest.meta.valid_times, Number(sec)) ?? []) : [];
+    // Les que ja no calen es cancel·len (en pausa, totes); la d'ara, no: qui la dibuixa n'aprofita els blocs.
+    const keep = new Set([...next, ...(valid ? [valid] : [])].map(keyOf));
+    reading.forEach((controller, key) => {
+      if (keep.has(key)) return;
+      reading.delete(key);
+      controller.abort();
+    });
+    if (!isShown || !lib || !latest || !cover) return;
+    next.forEach((time) => {
+      const key = keyOf(time);
+      if (done.has(key) || reading.has(key)) return;
+      const controller = new AbortController();
+      reading.set(key, controller);
+      readEcmwfZone(lib, spatialFileUrl(ISOBAR_DOMAIN, latest.meta.reference_time, time), ISOBAR_LEVELS[level].variable, cover.read, controller.signal)
+        .then(() => {
+          done.add(key);
+          while (done.size > MAX_PREFETCHED) done.delete(done.values().next().value as string);
+        })
+        .catch(() => { /* cancel·lada, o ja es llegiran en arribar-hi */ })
+        .finally(() => { if (reading.get(key) === controller) reading.delete(key); });
+    });
+  }, [isShown, prefetchKey, latest, cover, level, valid]);
+  useEffect(() => {
+    const reading = readingRef.current;
+    return () => { reading.forEach((controller) => controller.abort()); reading.clear(); };
+  }, []);
 
   // 4. Colors segons el fons.
   useEffect(() => {

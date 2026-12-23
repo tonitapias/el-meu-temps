@@ -37,6 +37,7 @@ import {
 } from '../../utils/radarPhysics';
 import type { TempLevel } from '../../utils/surfaceTemperature';
 import { countActiveLayers } from '../../utils/radarLayerPrefs';
+import { FORECAST_HIDDEN_LAYERS, temperatureForecastOverlays } from '../../utils/temperatureForecast';
 import { windViewOverlays } from '../../utils/windField';
 
 // Menú de capes del radar, en dues pestanyes que responen dues preguntes:
@@ -78,6 +79,8 @@ interface RadarLayerMenuProps {
   baseLayers: Record<BaseLayerType, BaseLayerConfig>;
   // Quin mapa es veu: el radar o el mapa de vent. Per defecte, el radar.
   view?: RadarMenuView;
+  // El radar mostra la temperatura a 6 dies: la pluja, els llamps, la nit i els focs no s'hi veuen.
+  forecast?: boolean;
 }
 
 type Accent = 'cyan' | 'amber' | 'indigo' | 'orange' | 'emerald' | 'white';
@@ -251,6 +254,7 @@ function LayerTile({
   desc,
   accent,
   on,
+  unavailable = false,
   onClick
 }: {
   id: string;
@@ -260,17 +264,20 @@ function LayerTile({
   desc: string;
   accent: Accent;
   on: boolean;
+  // No es veu amb el que hi ha ara al mapa: apagada i sense poder-la tocar (l'elecció de l'usuari no canvia).
+  unavailable?: boolean;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
+      disabled={unavailable}
       aria-pressed={on}
       aria-labelledby={`${id}-name`}
       aria-describedby={`${id}-desc`}
       title={desc}
       onClick={onClick}
-      className={`min-h-[88px] p-2.5 flex flex-col justify-between gap-2 rounded-2xl border text-left transition-colors ${FOCUS} ${on ? TILE_ON[accent] : TILE_IDLE}`}
+      className={`min-h-[88px] p-2.5 flex flex-col justify-between gap-2 rounded-2xl border text-left transition-colors ${FOCUS} ${on ? TILE_ON[accent] : unavailable ? 'bg-transparent border-dashed border-white/15 opacity-70 cursor-not-allowed' : TILE_IDLE}`}
     >
       <span aria-hidden="true" className="flex items-start justify-between">
         <span className={`w-8 h-8 rounded-full border flex items-center justify-center ${on ? ICON_ON[accent] : ICON_IDLE}`}>
@@ -397,7 +404,8 @@ export function RadarLayerMenu({
   airmassSource,
   cloudSatellite = null,
   baseLayers,
-  view = 'radar'
+  view = 'radar',
+  forecast = false
 }: RadarLayerMenuProps) {
   const { t } = useTranslation();
   const uid = useId();
@@ -575,16 +583,19 @@ export function RadarLayerMenu({
   // l'estil del mapa quedaven a sota sense notar-se (el Clar, a més, aclaria els colors i enfosquia les isobares).
   const WIND_KEYS: OverlayToggleKey[] = ['isobars', 'labels', 'terrain3D'];
   const windItems = [...weatherItems, ...detailItems].filter((item) => WIND_KEYS.includes(item.key));
+  // Amb la temperatura a 6 dies, les que són d'ara mateix ho diuen i no es poden tocar (temperatureForecastOverlays).
+  const isUnavailable = (key: OverlayToggleKey) => forecast && FORECAST_HIDDEN_LAYERS.includes(key);
   const renderTile = (item: TileItem) => (
     <LayerTile
       key={item.key}
       id={`${uid}-${item.key}`}
       icon={item.icon}
       label={item.label}
-      sub={item.sub}
-      desc={item.desc}
+      sub={isUnavailable(item.key) ? t('layerRadarOnly', 'Només al radar') : item.sub}
+      desc={isUnavailable(item.key) ? t('layerRadarOnly', 'Només al radar') : item.desc}
       accent={item.accent}
-      on={overlays[item.key]}
+      on={overlays[item.key] && !isUnavailable(item.key)}
+      unavailable={isUnavailable(item.key)}
       onClick={() => (item.key === 'night' ? handleNightEasterEgg() : toggleOverlay(item.key))}
     />
   );
@@ -595,7 +606,7 @@ export function RadarLayerMenu({
 
   // Número al botó i a cada pestanya: quantes capes hi ha enceses (la imatge de fons, una). Al mapa de vent, només
   // les que s'hi veuen (isobares, noms i relleu): la resta són del radar i no s'hi compten.
-  const shown = view === 'wind' ? windViewOverlays(overlays) : overlays;
+  const shown = view === 'wind' ? windViewOverlays(overlays) : forecast ? temperatureForecastOverlays(overlays) : overlays;
   const activeCount = countActiveLayers(shown);
   const weatherCount = [shown.precip, shown.lightning, shown.isobars, getCloudSource(shown) !== 'none'].filter(Boolean).length;
   const activeLabel = t('layersActiveCount', {

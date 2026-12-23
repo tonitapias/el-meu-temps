@@ -5,11 +5,14 @@
 // l'anterior quan ja és a punt: el mapa no es queda mai en blanc. En alçada, la de 850 o 500 hPa: només l'ECMWF de 0,25°
 // (TempLevel, a utils/surfaceTemperature.ts), amb la seva paleta. En canviar de nivell, en canvi, el d'abans s'amaga
 // de seguida: dos nivells no es barregen mai.
+// L'hora és la del fotograma del radar o, amb la previsió a 6 dies, la de la seva barra: llavors diu quan ja es veu
+// (readyAtSec), perquè la reproducció s'esperi, i llegeix per avançat les hores següents (prefetchSecs).
 // La biblioteca d'Open-Meteo (lector .om en WebAssembly + workers) es baixa només el primer cop que s'activa.
 import { useCallback, useEffect, useMemo, useRef, useState, MutableRefObject } from 'react';
 import type { Map, MapSourceDataEvent } from 'mapbox-gl';
 import { Z_LAYERS } from '../../utils/radarPhysics';
 import { loadSpatialLatest as loadLatest } from './spatialLatest';
+import type { ModelChain } from './usePlaceSeries';
 import {
   SURFACE_TEMP_OPACITY,
   TEMP_LEVEL_VARIABLE,
@@ -18,6 +21,7 @@ import {
   surfaceTempColorScale,
   surfaceTempModelsFor,
   surfaceTempTiersFor,
+  viewAreaDeg2,
   type SpatialLatest,
   type SurfaceTempModel,
   type TempLevel
@@ -81,6 +85,15 @@ const sourceIdOf = (layerId: string) => `${layerId}-src`;
 // d'una zona llegida anterior es treuen tan aviat com la nova ja es veu.
 const MAX_LIVE_PER_TIER = 3;
 
+// Lectures per avançat que es recorden, per no repetir-les a cada pas de la reproducció. Només omplen la memòria de blocs de
+// la biblioteca (8 MB): si ja n'han sortit quan toca veure l'hora, es tornen a baixar.
+const MAX_PREFETCHED = 24;
+// Amb una vista gran, una hora de l'HD són de 150 a 400 blocs: quatre per avançat no hi cabrien i es farien fora les unes a
+// les altres. Llavors, dues.
+const WIDE_VIEW_DEG2 = 40;
+const WIDE_VIEW_AHEAD = 2;
+const NO_SECS: ReadonlyArray<number> = [];
+
 export interface SurfaceTempStatus {
   state: 'off' | 'loading' | 'ready' | 'error';
   /** Model de la capa de sobre que es veu (l'HD si n'hi ha). */
@@ -90,6 +103,10 @@ export interface SurfaceTempStatus {
 }
 
 export interface SurfaceTempLayer extends SurfaceTempStatus {
+  /** L'hora demanada (frameTimestamp) quan ja es veu; null mentre es llegeix. */
+  readyAtSec: number | null;
+  /** Models de la capa, del més fi al global, i el que pinta els colors amb aquest zoom; null fins que se sap. */
+  chain: ModelChain | null;
   /** Temperatura en un punt, de la capa que s'hi veu (l'HD si en té dada; si no, el global). Vegeu MapProbeSample. */
   sampleAt: (lat: number, lon: number) => Promise<MapProbeSample>;
 }
@@ -101,15 +118,30 @@ interface Params {
   enabled: boolean;
   lat: number;
   lon: number;
-  /** Fotograma del radar que es veu (segons); null abans de tenir-ne: llavors, ara. */
+  /** Fotograma del radar que es veu, o hora de la previsió (segons); null abans de tenir-ne: llavors, ara. */
   frameTimestamp: number | null;
   /** A 2 m («surface»), a 850 hPa («mid») o a 500 hPa («upper»). */
   level?: TempLevel;
+  /** Hores que es llegeixen per avançat un cop es veu la d'ara. */
+  prefetchSecs?: ReadonlyArray<number>;
+  /**
+   * Només es llegeix l'hora demanada (la previsió a 6 dies): les d'abans que encara carregaven es deixen córrer. Amb el
+   * radar no, que passa una vegada i una altra per les mateixes dues o tres.
+   */
+  dropAbandoned?: boolean;
 }
 
-export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled, lat, lon, frameTimestamp, level = 'surface' }: Params): SurfaceTempLayer {
+/** El que se sap de la capa i de què és: en canviar d'hora o de nivell, fins que es torna a mirar, és d'abans. */
+interface LayerStatus extends SurfaceTempStatus { models: string; atSec: number | null }
+const sameStatus = (a: LayerStatus, b: LayerStatus) =>
+  a.state === b.state && a.label === b.label && a.validSec === b.validSec && a.models === b.models && a.atSec === b.atSec;
+
+export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled, lat, lon, frameTimestamp, level = 'surface', prefetchSecs = NO_SECS, dropAbandoned = false }: Params): SurfaceTempLayer {
   // Estat de la capa mentre és activa (amb la capa apagada, sempre OFF_STATUS).
-  const [status, setStatus] = useState<SurfaceTempStatus>({ state: 'loading', label: null, validSec: null });
+  const [status, setStatusState] = useState<LayerStatus>({ state: 'loading', label: null, validSec: null, models: '', atSec: null });
+  const setStatus = useCallback((next: LayerStatus) => setStatusState((prev) => (sameStatus(prev, next) ? prev : next)), []);
+  // El model que pinta els colors amb aquesta vista (sense mirar si té l'hora).
+  const [topDomain, setTopDomain] = useState<string | null>(null);
   const [libReady, setLibReady] = useState(false);
   // Hores de cada model, per domini (null: no s'han pogut llegir), i de quins models són (la clau de models): en
   // canviar de nivell o de lloc, fins que arriben les dels models nous, les capes que es veuen no es toquen.
@@ -164,10 +196,10 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
       })
       .catch((e) => {
         console.warn('[Temperatura superfície] No s\'ha pogut carregar:', e);
-        if (!cancelled) setStatus({ state: 'error', label: null, validSec: null });
+        if (!cancelled) setStatus({ state: 'error', label: null, validSec: null, models: key, atSec: null });
       });
     return () => { cancelled = true; };
-  }, [enabled, models.key, models.value]);
+  }, [enabled, models.key, models.value, setStatus]);
 
   // 2. Lectura limitada a la vista: la biblioteca només baixa la zona que es veu (amb marge). Les rajoles que ja
   //    tenia una capa no es tornen a demanar: si la vista surt de la zona llegida (o s'hi acosta molt), cal una
@@ -241,9 +273,10 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
     pick('hd', tiers.hd);
     if (!hdCoversView || !wanted.hd) {
       pick('global', tiers.global);
-      // Sense el global gruixut (o sense aquesta hora), el fi.
-      if (!wanted.global) pick('global', models.value.global);
+      // Sense aquest global (o sense aquesta hora: el de 9 km n'acaba tenint de 6 en 6), l'altre.
+      if (!wanted.global) pick('global', tiers.global.domain === models.value.global.domain ? models.value.coarse : models.value.global);
     }
+    setTopDomain((tiers.hd ?? tiers.global).domain);
 
     const isReady = (layerId: string) => {
       const src = sourceIdOf(layerId);
@@ -298,14 +331,27 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
 
     const updateStatus = () => {
       const top = wanted.hd ?? wanted.global;
+      const of = { models: models.key, atSec: frameTimestamp };
       if (!top) {
-        setStatus({ state: 'error', label: null, validSec: null });
+        setStatus({ state: 'error', label: null, validSec: null, ...of });
         return;
       }
       const tier: Tier = wanted.hd ? 'hd' : 'global';
       const ready = shownRef.current[tier] === top.layerId && isReady(top.layerId);
-      setStatus({ state: ready ? 'ready' : 'loading', label: top.model.label, validSec: Date.parse(top.valid) / 1000 });
+      setStatus({ state: ready ? 'ready' : 'loading', label: top.model.label, validSec: Date.parse(top.valid) / 1000, ...of });
     };
+
+    // Les hores per on s'ha passat i que encara es llegien: sense la capa, la biblioteca en cancel·la la lectura. Si no,
+    // en moure la barra se n'acumulaven cinc o sis alhora i la que es volia no arribava (vist el 23/12/2026).
+    if (dropAbandoned) {
+      (['global', 'hd'] as Tier[]).forEach((tier) => {
+        liveRef.current[tier] = liveRef.current[tier].filter((id) => {
+          if (id === shownRef.current[tier] || id === wanted[tier]?.layerId || isReady(id)) return true;
+          removeLayer(id);
+          return false;
+        });
+      });
+    }
 
     // Canvi de nivell: el que es veia de l'altre s'amaga de seguida, sense fer de pont. Un pont barrejaria colors de
     // dos nivells (l'HD de 2 m damunt la de 500 hPa, on el mateix color vol dir 30 graus menys) amb la llegenda del
@@ -342,6 +388,9 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
       if (shownRef.current[tier] !== w.layerId && (isReady(w.layerId) || !shownRef.current[tier])) show(tier, w.layerId);
     });
     hideUnwanted();
+    // També les que ja s'havien vist: si la que es vol triga, no passen per show(), que és qui en posa el límit.
+    prune('global');
+    prune('hd');
     updateStatus();
 
     // Quan la que es vol acaba de carregar, substitueix la que es veia.
@@ -362,7 +411,77 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
       map.off('sourcedata', onData);
       map.off('idle', onIdle);
     };
-  }, [enabled, latest, libReady, frameTimestamp, viewVersion, webglKey, models.key, models.value, level, mapRef, styleReadyRef]);
+  }, [enabled, latest, libReady, frameTimestamp, viewVersion, webglKey, models.key, models.value, level, dropAbandoned, mapRef, styleReadyRef, setStatus]);
+
+  // 4. Els blocs dels fitxers, a la memòria de la biblioteca. De l'hora que es demana, tots de cop (la capa els demana de deu
+  //    en deu i no se'n podrien ajuntar gaires, vegeu omRangeFetch.ts). I, un cop es veu, de les hores següents: en
+  //    arribar-hi, la capa es pinta sense baixar res. No en crea cap capa: amb quatre hores per davant serien vuit fonts
+  //    més al mapa. Les que ja no calen (pausa, una altra hora, una altra zona) es cancel·len.
+  const isCurrent = enabled && status.models === models.key && status.atSec === frameTimestamp;
+  const isReady = isCurrent && status.state === 'ready';
+  const prefetchedRef = useRef<Set<string>>(new Set());
+  const readingRef = useRef<globalThis.Map<string, AbortController>>(new globalThis.Map());
+  const prefetchKey = prefetchSecs.join(',');
+  useEffect(() => {
+    const lib = libRef.current;
+    const read = readRef.current;
+    const map = mapRef.current;
+    const reading = readingRef.current;
+    const keepOnly = (keys: ReadonlySet<string>) => reading.forEach((controller, key) => {
+      if (keys.has(key)) return;
+      reading.delete(key);
+      controller.abort();
+    });
+    const b = map?.getBounds();
+    if (!enabled || !map || !lib || !read || !b || !latest || latest.key !== models.key) {
+      keepOnly(new Set());
+      return;
+    }
+    const view: Bounds = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+    const tiers = surfaceTempTiersFor(models.value, view);
+    const hdCoversView = tiers.hd !== null && viewInsideDomain(lib.om, tiers.hd.domain, map);
+    const done = prefetchedRef.current;
+    const { omFileReader } = lib.om.getProtocolInstance(lib.om.appOmProtocolSettings);
+    // La zona que llegiran les capes: la nostra, que la biblioteca eixampla fins a la quadrícula de rajoles
+    // (updateCurrentBounds). Amb la nostra, a cada hora faltava per baixar gairebé la meitat (mesurat el 23/12/2026).
+    const bounds = lib.om.currentBounds ?? read.bounds;
+    type FileRead = { key: string; url: string; ranges: ReturnType<OmLib['getRanges']> };
+    const fileOf = (model: SurfaceTempModel | null, sec: number): FileRead | null => {
+      const meta = model && latest.byDomain[model.domain];
+      const valid = meta ? nearestValidTime(meta.valid_times, sec) : null;
+      const grid = model && lib.om.domainOptions.find((d) => d.value === model.domain)?.grid;
+      if (!model || !meta || !valid || !grid) return null;
+      const url = spatialFileUrl(model.domain, meta.reference_time, valid);
+      return { key: `${url}|${level}|${read.area}`, url, ranges: lib.om.getRanges(grid, bounds) };
+    };
+    const filesOf = (sec: number): FileRead[] => {
+      const hd = fileOf(tiers.hd, sec);
+      return [hd, hd && hdCoversView ? null : fileOf(tiers.global, sec)].filter((f): f is FileRead => f !== null);
+    };
+    const start = ({ key, url, ranges }: FileRead) => {
+      if (reading.has(key)) return;
+      const controller = new AbortController();
+      reading.set(key, controller);
+      omFileReader.prefetchVariable(url, TEMP_LEVEL_VARIABLE[level], ranges, controller.signal)
+        .then(() => {
+          done.add(key);
+          while (done.size > MAX_PREFETCHED) done.delete(done.values().next().value as string);
+        })
+        .catch(() => { /* cancel·lada, o ja es llegirà en arribar-hi */ })
+        .finally(() => { if (reading.get(key) === controller) reading.delete(key); });
+    };
+
+    const now = filesOf(frameTimestamp ?? Date.now() / 1000);
+    const ahead = (prefetchKey ? prefetchKey.split(',').map(Number) : [])
+      .slice(0, viewAreaDeg2(view) > WIDE_VIEW_DEG2 ? WIDE_VIEW_AHEAD : undefined).flatMap(filesOf);
+    keepOnly(new Set([...now, ...ahead].map((f) => f.key)));
+    if (isReady) ahead.filter((f) => !done.has(f.key)).forEach(start);
+    else now.forEach(start);
+  }, [enabled, isReady, frameTimestamp, prefetchKey, latest, models.key, models.value, level, viewVersion, mapRef]);
+  useEffect(() => {
+    const reading = readingRef.current;
+    return () => { reading.forEach((controller) => controller.abort()); reading.clear(); };
+  }, []);
 
   // El valor d'un punt: de les dades que la biblioteca ja té per pintar la capa que es veu (0,1 ms, sense baixar res).
   const sampleAt = useCallback(async (pLat: number, pLon: number): Promise<MapProbeSample> => {
@@ -375,8 +494,15 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
     return sampleTemperature(layers, (omUrl) => lib.om.getValueFromLatLong(pLat, pLon, omUrl));
   }, []);
 
-  const current = enabled ? status : OFF_STATUS;
-  return useMemo(() => ({ ...current, sampleAt }), [current, sampleAt]);
+  const chain = useMemo<ModelChain | null>(() => {
+    const { hd, global, coarse } = models.value;
+    const domains = [...new Set([hd, global, coarse].flatMap((m) => (m ? [m.domain] : [])))];
+    return enabled && topDomain && domains.includes(topDomain) ? { domains, from: topDomain } : null;
+  }, [enabled, topDomain, models.value]);
+
+  const { state, label, validSec } = enabled ? status : OFF_STATUS;
+  const readyAtSec = isReady ? frameTimestamp : null;
+  return useMemo(() => ({ state, label, validSec, readyAtSec, chain, sampleAt }), [state, label, validSec, readyAtSec, chain, sampleAt]);
 }
 
 const OFF_STATUS: SurfaceTempStatus = { state: 'off', label: null, validSec: null };
