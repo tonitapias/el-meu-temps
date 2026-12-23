@@ -258,7 +258,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
 
   // --- ARRANQUEN ELS NOUS HOOKS (CLEAN ARCHITECTURE) ---
 
-  const { mapRef, webglKey, styleReadyRef, syncLayersState } = useMapLifecycle({
+  const { mapRef, webglKey, styleReadyRef, syncLayersState, mapStopped, retryMap } = useMapLifecycle({
     mapContainerRef,
     lat,
     lon,
@@ -618,6 +618,8 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
         loading={loading}
         error={error}
         onForceSync={() => fetchRadarData(true)}
+        mapStopped={mapStopped}
+        onRetryMap={retryMap}
       />
 
       <div key={`mapbox-phoenix-${webglKey}`} ref={mapContainerRef} className="w-full h-full" />

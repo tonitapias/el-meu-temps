@@ -7,24 +7,27 @@ interface RadarOverlaysProps {
   loading: boolean;
   error: boolean;
   onForceSync: () => void;
+  /** El navegador no pot dibuixar el mapa (sense WebGL, o la gràfica ha caigut dos cops seguits): useMapLifecycle. */
+  mapStopped?: boolean;
+  onRetryMap?: () => void;
 }
 
-export function RadarOverlays({ loading, error, onForceSync }: RadarOverlaysProps) {
+export function RadarOverlays({ loading, error, onForceSync, mapStopped = false, onRetryMap }: RadarOverlaysProps) {
   const { t } = useTranslation();
 
-  if (error) {
+  if (error || mapStopped) {
     return (
       // Sense backdrop-blur: el vel ja és al 95 % (i el de càrrega, al 90 %) sobre un mapa fosc, i el difuminat no s'hi
       // veia; en canvi, es tornava a calcular a cada fotograma just quan s'obre el radar.
-      <div className="absolute inset-0 z-[1001] flex flex-col items-center justify-center bg-gradient-to-br from-[#0a0d16]/95 to-[#020308]/95 p-6 text-center">
+      <div role="alert" className="absolute inset-0 z-[1001] flex flex-col items-center justify-center bg-gradient-to-br from-[#0a0d16]/95 to-[#020308]/95 p-6 text-center">
         <div className={MATRIX_BG}></div>
         <div className="w-20 h-20 rounded-2xl bg-rose-950/40 border border-rose-500/40 shadow-[inset_0_2px_15px_rgba(244,63,94,0.2),0_10px_30px_rgba(244,63,94,0.3)] flex items-center justify-center mb-6 relative z-10">
           <AlertTriangle className="w-10 h-10 text-rose-500 drop-shadow-[0_0_15px_rgba(244,63,94,0.8)]" />
         </div>
-        <span className="text-white font-black tracking-[0.2em] uppercase mb-2 z-10 text-lg drop-shadow-md text-center px-4 max-w-[90vw] leading-tight">{t('errRadarDown')}</span>
-        <span className="text-sm text-slate-400 font-mono mb-8 max-w-sm z-10 leading-relaxed text-center px-4">{t('errRadarDesc')}</span>
-        <button onClick={onForceSync} className="px-8 py-4 bg-black/40 border border-white/20 hover:bg-white/10 hover:border-white/40 text-white rounded-xl text-sm font-black uppercase tracking-widest transition-all active:scale-95 z-10 shadow-[0_8px_32px_rgba(0,0,0,0.6)]">
-          {t('btnForceSync')}
+        <span className="text-white font-black tracking-[0.2em] uppercase mb-2 z-10 text-lg drop-shadow-md text-center px-4 max-w-[90vw] leading-tight">{mapStopped ? t('errMapStopped') : t('errRadarDown')}</span>
+        <span className="text-sm text-slate-400 font-mono mb-8 max-w-sm z-10 leading-relaxed text-center px-4">{mapStopped ? t('errMapStoppedDesc') : t('errRadarDesc')}</span>
+        <button onClick={mapStopped ? onRetryMap : onForceSync} className="px-8 py-4 bg-black/40 border border-white/20 hover:bg-white/10 hover:border-white/40 text-white rounded-xl text-sm font-black uppercase tracking-widest transition-all active:scale-95 z-10 shadow-[0_8px_32px_rgba(0,0,0,0.6)]">
+          {mapStopped ? t('btnRetryMap') : t('btnForceSync')}
         </button>
       </div>
     );

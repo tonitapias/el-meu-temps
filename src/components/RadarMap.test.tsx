@@ -22,6 +22,7 @@ interface FakeMapInstance {
   counters: { setTerrain: number; setFog: number };
   lastTerrain: unknown;
   flights: Record<string, unknown>[];
+  jumps: Record<string, unknown>[];
   zoom: number;
   // On mira el mapa (getCenter): per defecte, Barcelona.
   center: { lng: number; lat: number };
@@ -46,7 +47,8 @@ vi.mock('mapbox-gl', () => {
     loading = new Set<string>();
     constructor(options?: { zoom?: number }) {
       if (typeof options?.zoom === 'number') this.zoom = options.zoom;
-      const g = globalThis as unknown as { __radarTestMaps: FakeMap[] };
+      const g = globalThis as unknown as { __radarTestMaps: FakeMap[]; __radarTestNoWebgl?: boolean };
+      if (g.__radarTestNoWebgl) throw new Error('Failed to initialize WebGL.');
       (g.__radarTestMaps ||= []).push(this);
     }
     on(ev: string, cb: Handler) { (this.handlers[ev] ||= []).push(cb); return this; }
@@ -104,6 +106,8 @@ vi.mock('mapbox-gl', () => {
     setLights() {}
     setTerrain(t: unknown) { this.counters.setTerrain++; this.lastTerrain = t; }
     flyTo(o: Record<string, unknown>) { this.flights.push(o); }
+    jumps: Record<string, unknown>[] = [];
+    jumpTo(o: Record<string, unknown>) { this.jumps.push(o); }
     triggerRepaint() {}
   }
   class Control { constructor(_o?: unknown) {} }
@@ -340,6 +344,55 @@ describe('RadarMap', () => {
     expect(visibleTargets(map2, 'hd-goes-layer-', 0.3)).toHaveLength(1);
     expect(map2.errors).toEqual([]);
   }, 20000);
+
+  describe('quan la gràfica no pot amb el mapa', () => {
+    const noWebgl = (on: boolean) => { (globalThis as unknown as { __radarTestNoWebgl?: boolean }).__radarTestNoWebgl = on; };
+    const lose = (map: FakeMapInstance) => act(async () => { map.emit('webglcontextlost', { originalEvent: { preventDefault() {} } }); await sleep(20); });
+    afterEach(() => noWebgl(false));
+
+    it("si el navegador ja no dona WebGL, ho diu al mapa sense tombar l'app, i es pot tornar a provar", async () => {
+      const map1 = await mountRadar();
+      noWebgl(true);
+      await lose(map1);
+      expect(maps()).toHaveLength(1);
+      expect(screen.getByRole('alert').textContent).toContain(CA.errMapStopped);
+
+      // Encara no (Chrome triga uns dos minuts a tornar-ne a donar): l'avís hi continua.
+      await press('button', CA.btnRetryMap);
+      expect(screen.getByRole('alert').textContent).toContain(CA.errMapStopped);
+
+      noWebgl(false);
+      await press('button', CA.btnRetryMap);
+      expect(screen.queryByText(CA.errMapStopped)).toBeNull();
+      const map2 = maps()[1];
+      await act(async () => { map2.emit('load'); await sleep(50); });
+      expect(visibleTargets(map2, 'rad-layer-', 0.5)).toHaveLength(1);
+      expect(map2.errors).toEqual([]);
+    }, 20000);
+
+    it('si torna a caure de seguida, no el torna a crear sol; més tard, sí', async () => {
+      const clock = vi.spyOn(Date, 'now');
+      try {
+        const map1 = await mountRadar();
+        const t0 = Date.now();
+        clock.mockReturnValue(t0);
+        await lose(map1);
+        expect(maps()).toHaveLength(2);
+        // Al cap de dos minuts: una caiguda solta, el mapa torna sol.
+        clock.mockReturnValue(t0 + 120_000);
+        await lose(maps()[1]);
+        expect(maps()).toHaveLength(3);
+        expect(screen.queryByText(CA.errMapStopped)).toBeNull();
+        // Als cinc segons: aturat.
+        clock.mockReturnValue(t0 + 125_000);
+        await lose(maps()[2]);
+        expect(maps()).toHaveLength(3);
+        expect(screen.getByRole('alert').textContent).toContain(CA.errMapStopped);
+      } finally {
+        clock.mockRestore();
+      }
+    }, 20000);
+  });
 
   it('activar Meteosat HD dins la seva zona no envia la càmera a Itàlia; GOES des d\'Europa sí que vola', async () => {
     const map = await mountRadar();
@@ -676,15 +729,17 @@ describe('RadarMap', () => {
       await act(async () => { map.emit('load'); await sleep(30); });
       map.flights.length = 0;
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: CA.windModeJet })); await sleep(20); });
-      expect(map.flights).toEqual([{ zoom: 3, pitch: 0, speed: 1.4, essential: true }]);
+      // D'un salt: el vol de z7 a z3 encallava les màquines lentes.
+      expect(map.jumps).toEqual([{ zoom: 3, pitch: 0 }]);
+      expect(map.flights).toEqual([]);
       expect(localStorage.getItem('meteoai_wind_colors')).toBe('jet');
 
       // Ja lluny, tornar al vent i al jet no mou la càmera.
       map.zoom = 3;
-      map.flights.length = 0;
+      map.jumps.length = 0;
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: CA.windModeWind })); await sleep(20); });
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: CA.windModeJet })); await sleep(20); });
-      expect(map.flights).toEqual([]);
+      expect([...map.jumps, ...map.flights]).toEqual([]);
       unmount();
 
       // Amb el jet desat, el mapa de vent s'obre a z3 i no cal cap vol; el radar, al seu zoom de sempre.
@@ -693,7 +748,7 @@ describe('RadarMap', () => {
       expect(reopened.zoom).toBe(3);
       await act(async () => { reopened.emit('load'); await sleep(30); });
       // (Només el vol que centra el lloc, sense zoom, com en obrir qualsevol mapa.)
-      expect(reopened.flights.filter((f) => 'zoom' in f)).toEqual([]);
+      expect([...reopened.jumps, ...reopened.flights.filter((f) => 'zoom' in f)]).toEqual([]);
     } finally {
       localStorage.removeItem('meteoai_wind_colors');
     }

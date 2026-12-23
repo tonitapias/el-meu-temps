@@ -178,15 +178,16 @@ export function useCameraFlight({
 
   // 2d. Corrent en jet (mapa de vent): fa milers de quilòmetres, i de més a prop de JET_MAX_ZOOM es veuria una franja
   // d'un sol color. En triar-lo, o en passar al mapa de vent amb el jet triat. Es manté el lloc.
+  // D'un salt i no volant: de z7 a z3 el mapa passa de pla a globus, i a mig vol s'hi ajuntaven els programes gràfics del
+  // globus, els fotogrames del mig i una lectura del jet per a la vista de sortida, que es llençava en arribar. Amb la
+  // CPU alentida, l'aturada més llarga del canvi passa de 590 a 250 ms al mòbil (23/12/2026).
   useEffect(() => {
     const turnedOn = jet && !prevJetRef.current;
     prevJetRef.current = jet;
     if (!turnedOn) return;
     safeCameraExecute(() => {
       const map = mapRef.current;
-      if (map && map.getZoom() > JET_MAX_ZOOM) {
-        map.flyTo({ zoom: JET_MAX_ZOOM, pitch: 0, speed: 1.4, essential: true });
-      }
+      if (map && map.getZoom() > JET_MAX_ZOOM) map.jumpTo({ zoom: JET_MAX_ZOOM, pitch: 0 });
     });
   }, [jet, mapRef, safeCameraExecute]);
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback, RefObject, MutableRefObject, Dispatch, SetStateAction } from 'react';
 import mapboxgl from 'mapbox-gl';
+import * as Sentry from '@sentry/react';
 import {
   BaseLayerType,
   BaseLayerConfig,
@@ -34,6 +35,12 @@ import { createNasaTrueColorSource, NASA_TRUECOLOR_SOURCE_ID } from '../../utils
 
 // --- CIRURGIA: FORAT NEGRE PER A CANCEL·LACIÓ DE XARXA ---
 const TRANSPARENT_PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+// Dues pèrdues de context WebGL en menys d'aquesta estona: el dispositiu no pot amb el mapa. Tornar-lo a crear sol
+// tornaria a fer caure la gràfica. Chrome, després de dues caigudes, no torna a donar WebGL a la pàgina fins al cap
+// d'uns dos minuts («Web page caused context loss and was blocked»), tampoc si l'app es recarrega ella mateixa (mesurat
+// el 23/12/2026): per això l'avís demana esperar i tornar-ho a provar.
+const CONTEXT_LOSS_REPEAT_MS = 60_000;
 
 // Tipatge propi per a l'esdeveniment d'error de Mapbox GL (evita els
 // dobles casts `as unknown as X` que hi havia abans).
@@ -89,6 +96,10 @@ export function useMapLifecycle({
 
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const [webglKey, setWebglKey] = useState(0);
+  // El mapa s'ha aturat i no es torna a crear sol: el navegador no dona WebGL, o la gràfica ha caigut dos cops seguits.
+  const [mapStopped, setMapStopped] = useState(false);
+  const mapStoppedRef = useRef(false);
+  const lastContextLossRef = useRef<number | null>(null);
 
   // Tallafocs de Risc Zero per condicions de cursa i desmuntatge
   const isMountedRef = useRef<boolean>(true);
@@ -127,7 +138,8 @@ export function useMapLifecycle({
 
   // El Hook de Cicle de Vida s'encarrega d'instanciar i destruir.
   useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current) return;
+    const container = mapContainerRef.current;
+    if (!container || mapRef.current || mapStoppedRef.current) return;
 
     styleReadyRef.current = false;
     // Un `once('load')` pendent del mapa anterior (destruït per pèrdua de
@@ -136,8 +148,13 @@ export function useMapLifecycle({
     syncPendingRef.current = false;
     pendingSyncArgsRef.current = null;
 
-    const map = new mapboxgl.Map({
-      container: mapContainerRef.current,
+    const stopMap = () => {
+      mapStoppedRef.current = true;
+      setMapStopped(true);
+    };
+
+    const createMap = () => new mapboxgl.Map({
+      container,
       // `glyphs`: tipografies per a la capa vectorial d'etiquetes (symbol).
       style: { version: 8, glyphs: MAPBOX_GLYPHS_URL, sources: {}, layers: [] },
       center: [lon, lat],
@@ -174,6 +191,18 @@ export function useMapLifecycle({
         return { url };
       }
     });
+    // Sense WebGL, el constructor de Mapbox llança un error. Passa després d'una caiguda de la gràfica, quan el
+    // navegador ja no en dona més. Dins d'un efecte, l'error pujava fins a l'ErrorBoundary de tota l'app: per un mapa que
+    // no es podia dibuixar, l'app sencera quedava a la pantalla «Torna a carregar». Ara només s'atura el mapa.
+    let map: mapboxgl.Map;
+    try {
+      map = createMap();
+    } catch (e) {
+      console.error("[WebGL] No s'ha pogut crear el mapa:", e);
+      Sentry.captureException(e, { tags: { service: 'RadarMap', type: 'webgl_init' } });
+      stopMap();
+      return;
+    }
     mapRef.current = map;
 
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-left');
@@ -259,7 +288,16 @@ export function useMapLifecycle({
 
     map.on('webglcontextlost', (e) => {
       e.originalEvent?.preventDefault();
-      console.warn("[WebGL] Memòria gràfica alliberada pel dispositiu. Ressuscitant motor...");
+      const now = Date.now();
+      const repeated = lastContextLossRef.current !== null && now - lastContextLossRef.current < CONTEXT_LOSS_REPEAT_MS;
+      lastContextLossRef.current = now;
+      if (repeated) {
+        console.warn('[WebGL] La gràfica ha tornat a caure de seguida. El mapa queda aturat.');
+        stopMap();
+      } else {
+        console.warn("[WebGL] Memòria gràfica alliberada pel dispositiu. Ressuscitant motor...");
+      }
+      // També aturat: el contenidor nou i la neteja de l'efecte treuen el mapa caigut.
       setWebglKey(prev => prev + 1);
     });
 
@@ -394,6 +432,14 @@ export function useMapLifecycle({
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [webglKey]);
+
+  /** Torna a provar de crear el mapa després d'aturar-se (el botó de l'avís). */
+  const retryMap = useCallback(() => {
+    mapStoppedRef.current = false;
+    lastContextLossRef.current = null;
+    setMapStopped(false);
+    setWebglKey(prev => prev + 1);
+  }, []);
 
   const executeSync = useCallback((
     currentOverlays: Overlays,
@@ -573,6 +619,8 @@ export function useMapLifecycle({
     mapRef,
     webglKey,
     styleReadyRef,
-    syncLayersState
+    syncLayersState,
+    mapStopped,
+    retryMap
   };
 }
