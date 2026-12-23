@@ -378,6 +378,8 @@ export function useMapLifecycle({
           }
         });
 
+        map.addLayer({ id: Z_LAYERS.PIS_4A_AIRMASS_REST, type: 'background', paint: { 'background-color': 'transparent', 'background-opacity': 0 } });
+
         // Costa i fronteres de països, fines i translúcides: només amb les
         // imatges que tapen el mapa (showsCountryOutlines). Són el contorn dels
         // polígons de països de Mapbox (country-boundaries): dona la costa i

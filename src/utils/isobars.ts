@@ -13,6 +13,8 @@
 import type { BaseLayerType, Overlays } from './radarPhysics';
 
 export const ISOBAR_DOMAIN = 'ecmwf_ifs025';
+/** L'ECMWF passa cada 6 h i en dona una hora de cada tres. */
+export const ISOBAR_CYCLE = { runSec: 6 * 3600, stepSec: 3 * 3600 } as const;
 export const ISOBAR_MODEL_LABEL = 'ECMWF';
 /**
  * Nivell que es dibuixa. En superfície, la pressió a nivell del mar (hPa). En alçada, les isohipses de 500 hPa: l'alçada

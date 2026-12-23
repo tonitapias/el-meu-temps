@@ -110,6 +110,8 @@ export const Z_LAYERS = {
   // (n'hi ha una de nova cada hora) mai tapa la del satèl·lit triat.
   PIS_3B_HD_CLOUDS: 'z-index-hd-clouds',
   PIS_4_FILTER: 'layer-night',
+  // Àncora del mosaic mundial de Masses d'aire que envolta la imatge de Meteosat (airmassRestSlot): sempre a sota d'aquesta.
+  PIS_4A_AIRMASS_REST: 'z-index-airmass-rest',
   // Línies de costa i de fronteres que acompanyen les imatges que tapen el
   // mapa (showsCountryOutlines). Les capes d'Airmass
   // s'insereixen just sota aquesta, de manera que les línies sempre queden per
@@ -292,9 +294,9 @@ export const isMeteosatOnlyView = ([west, south, east, north]: [number, number, 
 // (GeoColour), MSG (el Meteosat actual, reserva fins al 2027) o GIBS
 // (GOES/Himawari via NASA, cada 10 min), en IR o en color (GeoColor, només
 // GOES).
-// Les dues d'Airmass (vegeu AIRMASS_SOURCES): MSG cada 15 min i el mosaic
-// global cada 3 h.
-export type HdVariant = 'mtg' | 'mtgColour' | 'msg' | 'gibs' | 'gibsColour' | 'airmassMsg' | 'airmassRing';
+// Les d'Airmass (vegeu AIRMASS_SOURCES): MSG cada 15 min, el mosaic global
+// cada 3 h i el mateix mosaic només fora de la zona de MSG (airmassRestSlot).
+export type HdVariant = 'mtg' | 'mtgColour' | 'msg' | 'gibs' | 'gibsColour' | 'airmassMsg' | 'airmassRing' | 'airmassRest';
 
 interface HdVariantConfig {
   cadenceSec: number;
@@ -342,8 +344,11 @@ export const HD_VARIANTS: Record<HdVariant, HdVariantConfig> = {
   // just sota la frontera de tessel·la de 66,51°, com a les altres capes HD.
   // 3 km de resolució real: per sobre de z5 (tessel·les de 512 px, ~1 km per
   // píxel a 40° N) Mapbox amplia sense demanar res més a EUMETSAT.
+  // Amb el mapa allunyat del tot Mapbox demana el nivell 2: hi ha una capa de més (EXTRA_PARTS, a hdRaster.ts).
   airmassMsg: { cadenceSec: 900, route: 'airmass/v1/msg', bounds: [-44.9, -66.4, 44.9, 66.4], minzoom: 3, maxzoom: 5, saturation: 0, contrast: 0, brightnessMin: 0, colour: true },
-  airmassRing: { cadenceSec: 10800, route: 'airmass/v1/ring', bounds: [-180, -66.4, 180, 66.4], minzoom: 2, maxzoom: 5, saturation: 0, contrast: 0, brightnessMin: 0, colour: true }
+  airmassRing: { cadenceSec: 10800, route: 'airmass/v1/ring', bounds: [-180, -66.4, 180, 66.4], minzoom: 2, maxzoom: 5, saturation: 0, contrast: 0, brightnessMin: 0, colour: true },
+  // L'oest de la zona de MSG; l'est, a EXTRA_PARTS (hdRaster.ts). Mentre no es mira fora de la zona, cap de les dues demana res.
+  airmassRest: { cadenceSec: 10800, route: 'airmass/v1/ring', bounds: [-180, -66.4, -45.1, 66.4], minzoom: 2, maxzoom: 5, saturation: 0, contrast: 0, brightnessMin: 0, colour: true }
 };
 
 // Ruta de les tessel·les d'una variant HD per a una agència.
@@ -483,8 +488,9 @@ export function computeGibsSlot(
 // --- AIRE FRED EN ALÇADA (AIRMASS RGB D'EUMETSAT) ---
 // Dues fonts del worker (vegeu AIRMASS_SOURCES a meteo-sat-proxy): `msg`, el
 // Meteosat de 0° cada 15 min, i `ring`, el mosaic de tots els geostacionaris
-// cada 3 h, que cobreix la resta del món i fa de reserva de MSG. No es
-// barregen dins una mateixa imatge: una sola font, la d'on mira el mapa.
+// cada 3 h, que cobreix la resta del món i fa de reserva de MSG. La imatge
+// principal és d'una sola font, la d'on mira el mapa; amb la de MSG, el
+// mosaic omple la resta del globus (airmassRestSlot).
 export type AirmassSource = 'msg' | 'ring';
 
 interface AirmassSourceConfig {
@@ -541,6 +547,22 @@ export function computeAirmassSlot(
   const latest = published ? floorTo(published.latest, cadence) : floorTo(nowSec - cfg.computedLagSec, cadence);
   return { source, variant: cfg.variant, slot: Math.min(floorTo(frameTime, cadence), latest) };
 }
+
+/**
+ * Franja del mosaic que envolta la imatge de MSG d'una hora: la seva zona acaba a 45° O i a 45° E, i amb el mapa allunyat la resta
+ * del globus quedava buida. Pot ser unes hores més antiga que la de MSG. null si la imatge principal ja és el mosaic, o si no
+ * n'hi ha.
+ */
+export function airmassRestSlot(atSec: number, timeline: AirmassLatest | null, nowSec: number, preferred: AirmassSource): number | null {
+  if (computeAirmassSlot(atSec, timeline, nowSec, preferred)?.source !== 'msg') return null;
+  return computeAirmassSlot(atSec, timeline, nowSec, 'ring')?.slot ?? null;
+}
+
+/** El mapa ([oest, sud, est, nord]) ensenya alguna part d'est a oest de fora de la zona de MSG. */
+export const seesAirmassRest = ([west, , east]: [number, number, number, number]): boolean => {
+  const [w, , e] = HD_VARIANTS.airmassMsg.bounds!;
+  return west > east || west < w || east > e;
+};
 
 // --- FÍSICA VISUAL I MATEMÀTIQUES ---
 

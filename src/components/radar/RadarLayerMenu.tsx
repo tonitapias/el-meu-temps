@@ -37,7 +37,9 @@ import {
 } from '../../utils/radarPhysics';
 import type { TempLevel } from '../../utils/surfaceTemperature';
 import { countActiveLayers } from '../../utils/radarLayerPrefs';
+import { HISTORY_HIDDEN_LAYERS, satelliteHistoryOverlays } from '../../utils/satelliteHistory';
 import { FORECAST_HIDDEN_LAYERS, temperatureForecastOverlays } from '../../utils/temperatureForecast';
+import type { MapSpan } from './MapSpanToggle';
 import { windViewOverlays } from '../../utils/windField';
 
 // Menú de capes del radar, en dues pestanyes que responen dues preguntes:
@@ -79,8 +81,9 @@ interface RadarLayerMenuProps {
   baseLayers: Record<BaseLayerType, BaseLayerConfig>;
   // Quin mapa es veu: el radar o el mapa de vent. Per defecte, el radar.
   view?: RadarMenuView;
-  // El radar mostra la temperatura a 6 dies: la pluja, els llamps, la nit i els focs no s'hi veuen.
-  forecast?: boolean;
+  // Quines hores es miren al radar. Amb la temperatura a 6 dies, la pluja, els llamps, la nit i els focs no s'hi veuen; amb les
+  // últimes 24 h del satèl·lit, la pluja i els llamps.
+  span?: MapSpan;
 }
 
 type Accent = 'cyan' | 'amber' | 'indigo' | 'orange' | 'emerald' | 'white';
@@ -405,7 +408,7 @@ export function RadarLayerMenu({
   cloudSatellite = null,
   baseLayers,
   view = 'radar',
-  forecast = false
+  span = 'radar'
 }: RadarLayerMenuProps) {
   const { t } = useTranslation();
   const uid = useId();
@@ -534,10 +537,10 @@ export function RadarLayerMenu({
       ? t('cloudsSatelliteDesc', { satellite: HD_NAMES[cloudSatellite], defaultValue: 'Satèl·lit {{satellite}} en infraroig, una imatge cada 10 minuts' })
       : t('cloudsGlobalDesc', 'Tot el món en infraroig, una imatge cada hora'),
     hd: t('cloudsHdDesc', 'Tria el satèl·lit, en infraroig o en color, una imatge cada 10 minuts'),
-    // «Masses d'aire» (Airmass): MSG (Europa i Àfrica) cada 15 min; el mosaic
-    // de la resta del món, cada 3 h. «Temperatura»: la de 2 m del model.
+    // «Masses d'aire» (Airmass): MSG (Europa i Àfrica) cada 15 min, envoltat del
+    // mosaic de la resta del món, cada 3 h. «Temperatura»: la de 2 m del model.
     airmass: airmassSource === 'msg'
-      ? t('cloudsAirmassDesc', 'Aire fred, sec o càlid en alçada (Airmass), una imatge cada 15 minuts')
+      ? t('cloudsAirmassDesc', 'Aire fred, sec o càlid en alçada (Airmass), una imatge cada 15 minuts; fora d\'Europa i Àfrica, cada 3 hores')
       : t('cloudsAirmassDescGlobal', 'Aire fred, sec o càlid en alçada (Airmass), una imatge cada 3 hores'),
     // En alçada, la de 850 o 500 hPa de l'ECMWF (cada 3 hores).
     temperature: {
@@ -583,16 +586,19 @@ export function RadarLayerMenu({
   // l'estil del mapa quedaven a sota sense notar-se (el Clar, a més, aclaria els colors i enfosquia les isobares).
   const WIND_KEYS: OverlayToggleKey[] = ['isobars', 'labels', 'terrain3D'];
   const windItems = [...weatherItems, ...detailItems].filter((item) => WIND_KEYS.includes(item.key));
-  // Amb la temperatura a 6 dies, les que són d'ara mateix ho diuen i no es poden tocar (temperatureForecastOverlays).
-  const isUnavailable = (key: OverlayToggleKey) => forecast && FORECAST_HIDDEN_LAYERS.includes(key);
+  // Amb la temperatura a 6 dies, les que són d'ara mateix ho diuen i no es poden tocar (temperatureForecastOverlays). Amb el
+  // satèl·lit de 24 h, tampoc les que només tenen imatges de les últimes hores (satelliteHistoryOverlays).
+  const isUnavailable = (key: OverlayToggleKey) =>
+    (span === 'forecast' && FORECAST_HIDDEN_LAYERS.includes(key)) || (span === 'history' && HISTORY_HIDDEN_LAYERS.includes(key));
+  const unavailableText = span === 'history' ? t('layerRecentOnly', 'Només a «2 h»') : t('layerRadarOnly', 'Només al radar');
   const renderTile = (item: TileItem) => (
     <LayerTile
       key={item.key}
       id={`${uid}-${item.key}`}
       icon={item.icon}
       label={item.label}
-      sub={isUnavailable(item.key) ? t('layerRadarOnly', 'Només al radar') : item.sub}
-      desc={isUnavailable(item.key) ? t('layerRadarOnly', 'Només al radar') : item.desc}
+      sub={isUnavailable(item.key) ? unavailableText : item.sub}
+      desc={isUnavailable(item.key) ? unavailableText : item.desc}
       accent={item.accent}
       on={overlays[item.key] && !isUnavailable(item.key)}
       unavailable={isUnavailable(item.key)}
@@ -606,7 +612,8 @@ export function RadarLayerMenu({
 
   // Número al botó i a cada pestanya: quantes capes hi ha enceses (la imatge de fons, una). Al mapa de vent, només
   // les que s'hi veuen (isobares, noms i relleu): la resta són del radar i no s'hi compten.
-  const shown = view === 'wind' ? windViewOverlays(overlays) : forecast ? temperatureForecastOverlays(overlays) : overlays;
+  const shown = view === 'wind' ? windViewOverlays(overlays)
+    : span === 'forecast' ? temperatureForecastOverlays(overlays) : span === 'history' ? satelliteHistoryOverlays(overlays) : overlays;
   const activeCount = countActiveLayers(shown);
   const weatherCount = [shown.precip, shown.lightning, shown.isobars, getCloudSource(shown) !== 'none'].filter(Boolean).length;
   const activeLabel = t('layersActiveCount', {

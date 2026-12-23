@@ -8,8 +8,6 @@ import {
   getRadOpacityExp,
   getSatOpacityExp,
   Z_LAYERS,
-  HD_BOUNDS,
-  HD_VARIANTS,
   LIGHTNING_BOUNDS,
   LIGHTNING_ROUTE,
   AMERICAS_LIGHTNING_BOUNDS,
@@ -19,9 +17,6 @@ import {
   computeLightningSlots,
   computeAmericasLightningSlots,
   computeAirmassSlot,
-  getAirmassOpacityExp,
-  getHdColourOpacityExp,
-  hdRoute,
   globalCloudTilePath,
   GLOBAL_CLOUDS_MAX_ZOOM,
   type AirmassSource,
@@ -34,6 +29,7 @@ import { RADAR_TILE_OPTIONS, sampleZoomForHost } from '../../utils/radarSampling
 import type { RadarTimeline, RadarTimelineFrame } from '../../utils/radarTimeline';
 import { RADAR_SCHEME_DBZ, RADAR_SCHEME_NEXRAD, rainOverTempPaint } from '../../utils/surfaceTemperature';
 import { satProxyBase } from '../../services/satProxyBase';
+import { addHdRaster, HIDDEN_OPACITY, isHdRasterLoaded, removeHdRaster, setHdRasterOpacity } from '../../utils/hdRaster';
 
 interface UseRadarAnimationProps {
   /**
@@ -84,12 +80,6 @@ interface HdTarget { key: string; variant: HdVariant; slot: number }
 const hdLayerId = (agency: HdTrack, key: string) => `hd-${agency}-layer-${key}`;
 const hdSourceId = (agency: HdTrack, key: string) => `hd-${agency}-src-${key}`;
 const hdVariantOfKey = (key: string) => key.split('-')[0] as HdVariant;
-// GeoColour és una fotografia opaca: opacitat pròpia (vegeu radarPhysics).
-const hdOpacityExp = (key: string, baseOp: number) => {
-  const variant = hdVariantOfKey(key);
-  if (variant === 'airmassMsg' || variant === 'airmassRing') return getAirmassOpacityExp(baseOp);
-  return HD_VARIANTS[variant].colour ? getHdColourOpacityExp(baseOp) : getSatOpacityExp(baseOp);
-};
 
 // Llamps: una capa per franja. MTG (clau = la franja de 5 min; cada
 // fotograma en mostra dues) i Amèrica (clau `am-` + la finestra de 15 min;
@@ -327,9 +317,14 @@ export function useRadarAnimation({
     lightning: []
   });
 
-  const isHdReady = useCallback((map: Map, agency: HdTrack, key: string): boolean => {
-    const sourceId = hdSourceId(agency, key);
-    return !!map.getSource(sourceId) && map.isSourceLoaded(sourceId);
+  const isHdReady = useCallback((map: Map, agency: HdTrack, key: string): boolean => isHdRasterLoaded(map, hdSourceId(agency, key)), []);
+
+  const safeRemoveHd = useCallback((map: Map, agency: HdTrack, key: string) => {
+    try {
+      removeHdRaster(map, hdLayerId(agency, key), hdSourceId(agency, key));
+    } catch (e) {
+      console.warn(`[Zero Risk] Error atòmic netejant ${hdLayerId(agency, key)}:`, e);
+    }
   }, []);
 
   // Imatge HD ja carregada més propera en el temps a la del fotograma (a
@@ -355,12 +350,10 @@ export function useRadarAnimation({
   const pruneHdAgency = useCallback((agency: HdTrack) => {
     const map = mapRef.current;
     if (!map) return;
-    hdLoadOrderRef.current[agency].forEach((key) => {
-      safeRemoveLayerAndSource(map, hdLayerId(agency, key), hdSourceId(agency, key));
-    });
+    hdLoadOrderRef.current[agency].forEach((key) => safeRemoveHd(map, agency, key));
     hdLoadOrderRef.current[agency] = [];
     lastTargetIdsRef.current.hd[agency] = null;
-  }, [mapRef, safeRemoveLayerAndSource]);
+  }, [mapRef, safeRemoveHd]);
 
   // Capa HD que correspon a un fotograma de radar. Cada satèl·lit té hores
   // pròpies cada 10 min: Meteosat alineades amb /hd/meteosat/latest (MTG o
@@ -398,12 +391,12 @@ export function useRadarAnimation({
       const needed = new Set(radarFramesRef.current.map((t) => hdTargetFor(agency, t)?.key));
       hdLoadOrderRef.current[agency] = hdLoadOrderRef.current[agency].filter((key) => {
         if (needed.has(key)) return true;
-        safeRemoveLayerAndSource(map, hdLayerId(agency, key), hdSourceId(agency, key));
+        safeRemoveHd(map, agency, key);
         if (lastTargetIdsRef.current.hd[agency] === hdLayerId(agency, key)) lastTargetIdsRef.current.hd[agency] = null;
         return false;
       });
     });
-  }, [mapRef, hdTargetFor, safeRemoveLayerAndSource]);
+  }, [mapRef, hdTargetFor, safeRemoveHd]);
 
   // Capes de llamps d'un fotograma: les franges de MTG i la finestra
   // d'Amèrica (cap de les dues mentre no se sap la més nova o si la font no
@@ -621,35 +614,9 @@ export function useRadarAnimation({
       // Diversos fotogrames poden compartir franja: és visible si és la del
       // fotograma actual, encara que s'estigui precarregant per a un altre.
       const currentKey = hdTargetFor(agency, rFrames[currentFrameIndexRef.current])?.key;
-      const cfg = HD_VARIANTS[target.variant];
 
       try {
-        map.addSource(sourceId, {
-          type: 'raster',
-          tiles: [`${satProxyBase()}/${hdRoute(target.variant, agency)}/${target.slot}/{z}/{x}/{y}.png`],
-          tileSize: cfg.tileSize ?? 512,
-          bounds: cfg.bounds ?? (agency === 'airmass' ? undefined : HD_BOUNDS[agency]),
-          minzoom: cfg.minzoom ?? 2,
-          maxzoom: cfg.maxzoom ?? 8
-        });
-
-        map.addLayer({
-          id: layerId,
-          type: 'raster',
-          source: sourceId,
-          layout: { visibility: 'visible' },
-          paint: {
-            'raster-opacity': hdOpacityExp(target.key, target.key === currentKey ? 1.0 : 0.000001),
-            'raster-opacity-transition': { duration: 0, delay: 0 },
-            'raster-saturation': cfg.saturation,
-            'raster-contrast': cfg.contrast,
-            'raster-brightness-min': cfg.brightnessMin,
-            'raster-fade-duration': 0
-          },
-        }, agency === 'airmass' && map.getLayer(Z_LAYERS.PIS_4B_OUTLINES)
-          // Sota les línies de costa i fronteres que l'acompanyen.
-          ? Z_LAYERS.PIS_4B_OUTLINES
-          : cfg.colour ? Z_LAYERS.PIS_5_HIGH_ATMOS : Z_LAYERS.PIS_4_FILTER);
+        addHdRaster(map, { layerId, sourceId, variant: target.variant }, agency, target.slot, satProxyBase(), target.key === currentKey ? 1.0 : HIDDEN_OPACITY);
 
         // PERF: finestra FIFO — expulsa la capa HD més antiga d'aquesta
         // agència si ja n'hi ha MAX_LIVE_HD_FRAMES_PER_AGENCY vives, mai la
@@ -665,7 +632,7 @@ export function useRadarAnimation({
           const victimIdx = order.findIndex((k) => !isProtected(k));
           if (victimIdx < 0) break;
           const [victim] = order.splice(victimIdx, 1);
-          safeRemoveLayerAndSource(map, hdLayerId(agency, victim), hdSourceId(agency, victim));
+          safeRemoveHd(map, agency, victim);
         }
       } catch (e) {
         console.warn(`[Zero Risk] Error afegint HD satèl·lit ${layerId}:`, e);
@@ -718,7 +685,7 @@ export function useRadarAnimation({
         }
       });
     }
-  }, [mapRef, overlaysRef, safeRemoveLayerAndSource, styleReadyRef, hdTargetFor, isHdReady, lightningKeysFor, withoutGlobalCloudsRef]);
+  }, [mapRef, overlaysRef, safeRemoveLayerAndSource, safeRemoveHd, styleReadyRef, hdTargetFor, isHdReady, lightningKeysFor, withoutGlobalCloudsRef]);
 
   // CORRECCIÓ: quan el dispositiu perd el context WebGL, useMapLifecycle
   // destrueix el mapa i en crea un de nou, però aquest hook no es remunta:
@@ -923,19 +890,12 @@ export function useRadarAnimation({
 
       if (animationTick) {
         const shownKey = shownId ? shownId.slice(`hd-${agency}-layer-`.length) : null;
-        if (shownId && shownKey && shownId !== displayId && map.getLayer(shownId)) {
-          map.setPaintProperty(shownId, 'raster-opacity', hdOpacityExp(shownKey, 0.000001));
-        }
-        if (displayId && displayKey && map.getLayer(displayId)) {
-          map.setLayoutProperty(displayId, 'visibility', 'visible');
-          map.setPaintProperty(displayId, 'raster-opacity', hdOpacityExp(displayKey, 1.0));
-        }
+        if (shownId && shownKey && shownId !== displayId) setHdRasterOpacity(map, shownId, hdVariantOfKey(shownKey), HIDDEN_OPACITY);
+        if (displayId && displayKey) setHdRasterOpacity(map, displayId, hdVariantOfKey(displayKey), 1.0, true);
       } else {
         hdLoadOrderRef.current[agency].forEach((key) => {
           const id = hdLayerId(agency, key);
-          if (!map.getLayer(id)) return;
-          map.setLayoutProperty(id, 'visibility', enabled ? 'visible' : 'none');
-          map.setPaintProperty(id, 'raster-opacity', enabled ? hdOpacityExp(key, id === displayId ? 1.0 : 0.000001) : 0);
+          setHdRasterOpacity(map, id, hdVariantOfKey(key), !enabled ? 0 : id === displayId ? 1.0 : HIDDEN_OPACITY, enabled);
         });
       }
       lastTargetIdsRef.current.hd[agency] = displayId;

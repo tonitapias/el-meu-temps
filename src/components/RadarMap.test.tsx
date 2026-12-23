@@ -11,6 +11,8 @@ import { WORKER_RECHECK_MIN_MS } from '../services/workerBase';
 import { CLOUD_RECHECK_MS } from '../hooks/radar/useCloudSatellite';
 import { TRANSLATIONS } from '../translations';
 import { placeZone } from '../utils/placeClock';
+import { computeNightFeatures } from '../utils/radarPhysics';
+import { satelliteHistorySteps } from '../utils/satelliteHistory';
 
 // Els textos que veu l'usuari, en català (l'idioma per defecte del radar, src/i18n.ts).
 const CA = TRANSLATIONS.ca;
@@ -68,6 +70,10 @@ vi.mock('mapbox-gl', () => {
       // Com RasterTileSource#setTiles; no enumerable, perquè les proves comparen l'especificació.
       if (spec && typeof spec === 'object' && 'tiles' in spec) {
         Object.defineProperty(spec, 'setTiles', { value(this: { tiles: string[] }, tiles: string[]) { this.tiles = tiles; return this; } });
+      }
+      // GeoJSONSource#setData: l'ombra de la nit.
+      if (spec && typeof spec === 'object' && 'data' in spec) {
+        Object.defineProperty(spec, 'setData', { value(this: { data: unknown }, data: unknown) { this.data = data; } });
       }
       this.sources.set(id, spec);
     }
@@ -1633,7 +1639,7 @@ describe('RadarMap — Aire fred en alçada (Airmass)', () => {
     expect(visibleTargets(map, 'sat-layer-', 0.3)).toEqual([]);
     expect(screen.getByRole('radio', { name: "Masses d'aire" }).getAttribute('aria-checked')).toBe('true');
     expect(screen.queryByRole('radiogroup', { name: 'Satèl·lit HD' })).toBeNull();
-    expect(screen.getByText('Aire fred, sec o càlid en alçada (Airmass), una imatge cada 15 minuts')).toBeTruthy();
+    expect(screen.getByText(/una imatge cada 15 minuts; fora d'Europa i Àfrica, cada 3 hores$/)).toBeTruthy();
     expect(map.errors).toEqual([]);
   });
 
@@ -1657,7 +1663,50 @@ describe('RadarMap — Aire fred en alçada (Airmass)', () => {
     await act(async () => { map.emit('moveend'); await sleep(20); });
     expect(airmassTargets(map)).toEqual([`hd-airmass-layer-airmassMsg-${AIRMASS_MSG_LATEST}`]);
     expect(ids(map, 'hd-airmass-layer-airmassRing-')).toEqual([]);
-    expect(screen.getByText('Aire fred, sec o càlid en alçada (Airmass), una imatge cada 15 minuts')).toBeTruthy();
+    expect(screen.getByText(/una imatge cada 15 minuts; fora d'Europa i Àfrica, cada 3 hores$/)).toBeTruthy();
+    expect(map.errors).toEqual([]);
+  });
+
+  it('mirant Europa, el mosaic mundial envolta la imatge de MSG, i la llegenda en diu l\'hora quan se\'n veu alguna part', async () => {
+    const rest = (m: FakeMapInstance) => ids(m, 'hd-image-airmass-airmassRest-').map((l) => l.id);
+    const move = async (m: FakeMapInstance, lng: number, ...then: string[]) => {
+      m.center = { lng, lat: 45 };
+      await act(async () => { m.emit('moveend'); then.forEach((ev) => m.emit(ev)); await sleep(20); });
+    };
+    const map = await mountRadar();
+    await press('radio', "Masses d'aire");
+    await act(async () => { map.emit('idle'); await sleep(20); });
+    const [id] = rest(map);
+    expect(rest(map)).toHaveLength(1);
+    expect((map.sources.get(`${id}-src`) as { tiles: string[] }).tiles[0]).toContain('/airmass/v1/ring/');
+    const order = map.layers.map((l) => l.id);
+    const msg = order.indexOf(`hd-airmass-layer-airmassMsg-${AIRMASS_MSG_LATEST}`);
+    for (const part of [id, `east-${id}`]) {
+      expect(order.indexOf(part)).toBeGreaterThan(-1);
+      expect(order.indexOf(part)).toBeLessThan(msg);
+    }
+    await press('button', /Llegenda/);
+    const legend = () => screen.getByTestId('airmass-legend').textContent;
+    expect(legend()).not.toContain('Resta del món');
+
+    map.zoom = 2;
+    await move(map, 10, 'idle');
+    expect(legend()).toContain('Resta del món');
+
+    // Cap a Amèrica i tornada, dues vegades: el del voltant no se'n va fins que el mapa ja té el mosaic sencer.
+    for (let trip = 0; trip < 2; trip++) {
+      await move(map, -95);
+      expect(airmassTargets(map)[0]).toContain('airmassRing-');
+      expect(rest(map), `viatge ${trip}`).toHaveLength(1);
+      await act(async () => { map.emit('idle'); await sleep(20); });
+      expect(rest(map)).toEqual([]);
+      expect(legend()).not.toContain('Resta del món');
+      // El repòs arriba just en acabar el moviment, abans que l'app hagi canviat de font.
+      await move(map, 10, 'idle');
+      await act(async () => { map.emit('idle'); await sleep(20); });
+      expect(airmassTargets(map)[0]).toContain('airmassMsg-');
+      expect(rest(map)).toHaveLength(1);
+    }
     expect(map.errors).toEqual([]);
   });
 
@@ -1676,6 +1725,20 @@ describe('RadarMap — Aire fred en alçada (Airmass)', () => {
     const map = await mountRadar();
     await press('radio', "Masses d'aire");
     expect(ids(map, 'hd-airmass-layer-')).toEqual([]);
+    expect(map.errors).toEqual([]);
+  });
+
+  it("amb el mapa allunyat del tot, la imatge de MSG també hi és, i se'n va amb l'altra", async () => {
+    const map = await mountRadar();
+    await press('radio', "Masses d'aire");
+    const wide = `wide-hd-airmass-layer-airmassMsg-${AIRMASS_MSG_LATEST}`;
+    expect(layer(map, wide)).toBeTruthy();
+    // Només es veu la del fotograma: opacitat per sota de 2,5, el primer valor de la interpolació.
+    const wideShown = map.layers.filter((l) => l.id.startsWith('wide-') && Number((l.paint['raster-opacity'] as unknown[])[4]) > 0.3).map((l) => l.id);
+    expect(wideShown).toEqual([wide]);
+    await press('radio', 'Núvols');
+    expect(ids(map, 'wide-')).toEqual([]);
+    expect([...map.sources.keys()].filter((id) => id.startsWith('wide-'))).toEqual([]);
     expect(map.errors).toEqual([]);
   });
 
@@ -1888,13 +1951,13 @@ describe('«Radar · 6 dies»: la previsió de la temperatura', () => {
   });
 
   it('«6 dies» canvia la barra, amaga la pluja i els llamps i porta les isobares a la mateixa hora; «Radar» ho desfà', async () => {
-    const onForecastChange = vi.fn();
-    const { map } = await open({ onForecastChange });
+    const onSpanChange = vi.fn();
+    const { map } = await open({ onSpanChange });
     expect(visibleRain(map)).toHaveLength(1);
     expect(screen.getByRole('slider', { name: CA.radarTimeline })).toBeInTheDocument();
 
     await press('button', CA.mapSpanForecast);
-    expect(onForecastChange).toHaveBeenLastCalledWith(true);
+    expect(onSpanChange).toHaveBeenLastCalledWith('forecast');
     expect(screen.queryByRole('slider', { name: CA.radarTimeline })).not.toBeInTheDocument();
     expect(visibleRain(map)).toEqual([]);
     expect(map.layers.filter((l) => l.id.startsWith('ltg-') && Number(l.paint['raster-opacity']) > 0.01)).toEqual([]);
@@ -1906,7 +1969,7 @@ describe('«Radar · 6 dies»: la previsió de la temperatura', () => {
     expect(isobarHours[isobarHours.length - 1]).toBe(T0 + 3 * HOUR);
 
     await press('button', CA.btnRadar);
-    expect(onForecastChange).toHaveBeenLastCalledWith(false);
+    expect(onSpanChange).toHaveBeenLastCalledWith('radar');
     expect(screen.getByRole('slider', { name: CA.radarTimeline })).toBeInTheDocument();
     expect(visibleRain(map)).toHaveLength(1);
     expect(map.errors).toEqual([]);
@@ -1964,14 +2027,14 @@ describe('«Radar · 6 dies»: la previsió de la temperatura', () => {
   });
 
   it('passar al vent torna al radar: en sortir-ne no queda la previsió', async () => {
-    const onForecastChange = vi.fn();
-    const { rerender } = await open({ onForecastChange });
+    const onSpanChange = vi.fn();
+    const { rerender } = await open({ onSpanChange });
     await press('button', CA.mapSpanForecast);
-    rerender({ onForecastChange, view: 'wind' });
+    rerender({ onSpanChange, view: 'wind' });
     await wait(30);
     expect(screen.queryByTestId('map-span')).not.toBeInTheDocument();
-    expect(onForecastChange).toHaveBeenLastCalledWith(false);
-    rerender({ onForecastChange, view: 'radar' });
+    expect(onSpanChange).toHaveBeenLastCalledWith('radar');
+    rerender({ onSpanChange, view: 'radar' });
     await wait(30);
     expect(screen.getByRole('slider', { name: CA.radarTimeline })).toBeInTheDocument();
   });
@@ -1983,7 +2046,8 @@ describe('«Radar · 6 dies»: la previsió de la temperatura', () => {
     await wait(30);
     expect(screen.getAllByText(CA.layerRadarOnly).length).toBeGreaterThan(0);
     await press('radio', 'Núvols HD');
-    expect(screen.queryByTestId('map-span')).not.toBeInTheDocument();
+    // Amb el satèl·lit, el botó és «2 h · 24 h», i comença a les 2 h.
+    expect(within(screen.getByTestId('map-span')).getByRole('button', { pressed: true })).toHaveTextContent(CA.mapSpanRecent);
     expect(screen.getByRole('slider', { name: CA.radarTimeline })).toBeInTheDocument();
   });
 
@@ -1998,5 +2062,172 @@ describe('«Radar · 6 dies»: la previsió de la temperatura', () => {
     await wait(200);
     // A 850 hPa hi ha les 0, 3 i 6 h: la més propera a la quarta.
     expect(lastAsked()).toMatchObject({ level: 'mid', frameTimestamp: T0 + 3 * HOUR });
+  });
+});
+
+describe('«2 h · 24 h»: les últimes hores del satèl·lit', () => {
+  const HOUR = 3600;
+  const IR_STEPS = satelliteHistorySteps({ variant: 'mtg', latest: MTG_LATEST });
+  const LAST = IR_STEPS.length - 1;
+  let isobarHours: Array<number | null>;
+
+  beforeEach(() => {
+    isobarHours = [];
+    tempProbe.isobars = (p) => {
+      if (p.enabled) isobarHours.push(p.frameTimestamp);
+      return { state: p.enabled ? 'ready' : 'off', validSec: p.frameTimestamp, step: 4, level: 'surface' };
+    };
+    window.localStorage.setItem('meteoai_radar_layers', JSON.stringify({ clouds: 'hd', isobars: true, lightning: true, precip: true }));
+  });
+  afterEach(() => { tempProbe.isobars = null; });
+
+  const bar = () => screen.getByRole('slider', { name: CA.satelliteTimeline });
+  const play = () => within(screen.getByTestId('satellite-timeline')).queryByLabelText(CA.btnPlay);
+  const wait = (ms: number) => act(async () => { await sleep(ms); });
+  const history = (m: FakeMapInstance) => ids(m, 'hd-image-').map((l) => l.id.replace('hd-image-', ''));
+  const shown = (m: FakeMapInstance) => visibleTargets(m, 'hd-image-', 0.3).map((id) => id.replace('hd-image-', ''));
+  /** Arriben totes les tessel·les que s'han demanat. */
+  const arrive = (m: FakeMapInstance) => act(async () => { m.emit('idle'); await sleep(20); });
+  const open = async (props: Partial<Parameters<typeof RadarMap>[0]> = {}) => {
+    const base = { lat: 41.4, lon: 2.17, view: 'radar' as const, windOpenedAtSec: T0, showLayerMenu: false, setShowLayerMenu: () => {}, ...props };
+    const utils = render(<RadarMap {...base} />);
+    const map = maps()[maps().length - 1];
+    await act(async () => { map.emit('load'); await sleep(50); });
+    return { map, rerender: (next: Partial<Parameters<typeof RadarMap>[0]>) => utils.rerender(<RadarMap {...base} {...next} />) };
+  };
+
+  it('amb els «Núvols» o sense satèl·lit no hi ha el botó', async () => {
+    window.localStorage.setItem('meteoai_radar_layers', JSON.stringify({ clouds: 'global' }));
+    await open();
+    expect(screen.queryByTestId('map-span')).not.toBeInTheDocument();
+  });
+
+  it('«24 h» posa l\'última imatge sense parpelleig, amaga la pluja i els llamps i canvia la barra; «2 h» ho desfà', async () => {
+    const onSpanChange = vi.fn();
+    const { map } = await open({ onSpanChange });
+    expect(hdTargets(map)).toHaveLength(1);
+
+    await press('button', CA.mapSpanHistory);
+    expect(onSpanChange).toHaveBeenLastCalledWith('history');
+    expect(screen.queryByRole('slider', { name: CA.radarTimeline })).not.toBeInTheDocument();
+    expect(bar()).toHaveValue(String(LAST));
+    expect(visibleTargets(map, 'rad-layer-', 0.5)).toEqual([]);
+    expect(map.layers.filter((l) => l.id.startsWith('ltg-') && Number(l.paint['raster-opacity']) > 0.01)).toEqual([]);
+    // Mentre la imatge de les 24 h carrega, encara es veu la de l'animació.
+    expect(history(map)).toEqual([`meteosat-mtg-${MTG_LATEST}`]);
+    expect(shown(map)).toEqual([]);
+    expect(hdTargets(map)).toHaveLength(1);
+    await arrive(map);
+    expect(shown(map)).toEqual([`meteosat-mtg-${MTG_LATEST}`]);
+    expect(ids(map, 'hd-meteosat-layer-')).toEqual([]);
+
+    await press('button', CA.mapSpanRecent);
+    expect(onSpanChange).toHaveBeenLastCalledWith('radar');
+    expect(history(map)).toEqual([]);
+    expect(hdTargets(map)).toHaveLength(1);
+    expect(visibleTargets(map, 'rad-layer-', 0.5)).toHaveLength(1);
+    expect(map.errors).toEqual([]);
+  });
+
+  it('en moure la barra, la imatge i les isobares d\'aquella hora; les del camí no es demanen', async () => {
+    const { map } = await open();
+    await press('button', CA.mapSpanHistory);
+    await arrive(map);
+    await wait(150);
+    const added: string[] = [];
+    const add = map.sources.set.bind(map.sources);
+    map.sources.set = (id, spec) => { added.push(id); return add(id, spec); };
+    for (const v of ['20', '15', '10', '3']) fireEvent.change(bar(), { target: { value: v } });
+    await wait(250);
+    await arrive(map);
+    expect(added.filter((id) => id.startsWith('hd-image-'))).toEqual([`hd-image-meteosat-mtg-${IR_STEPS[3]}-src`]);
+    expect(shown(map)).toEqual([`meteosat-mtg-${IR_STEPS[3]}`]);
+    expect(isobarHours[isobarHours.length - 1]).toBe(IR_STEPS[3]);
+    expect(IR_STEPS[3]).toBeLessThan(MTG_LATEST - 20 * HOUR);
+  });
+
+  it('la reproducció comença 24 h enrere, espera cada imatge i en llegeix tres per avançat', async () => {
+    const { map } = await open();
+    await press('button', CA.mapSpanHistory);
+    await arrive(map);
+    fireEvent.click(play()!);
+    await wait(900);
+    // La primera encara carrega: no avança, i es continua veient l'última.
+    expect(bar()).toHaveValue('0');
+    expect(shown(map)).toEqual([`meteosat-mtg-${MTG_LATEST}`]);
+    await arrive(map);
+    expect(shown(map)).toEqual([`meteosat-mtg-${IR_STEPS[0]}`]);
+    expect(history(map)).toEqual([0, 1, 2, 3].map((k) => `meteosat-mtg-${IR_STEPS[k]}`));
+    await wait(700);
+    expect(bar()).toHaveValue('1');
+  }, 20000);
+
+  it('s\'atura a l\'última imatge', async () => {
+    const { map } = await open();
+    await press('button', CA.mapSpanHistory);
+    fireEvent.change(bar(), { target: { value: String(LAST - 1) } });
+    await wait(150);
+    fireEvent.click(play()!);
+    for (let i = 0; i < 6; i++) { await arrive(map); await wait(300); }
+    expect(bar()).toHaveValue(String(LAST));
+    expect(play()).toBeInTheDocument();
+    expect(shown(map)).toEqual([`meteosat-mtg-${MTG_LATEST}`]);
+  }, 20000);
+
+  it('en canviar de satèl·lit es queda a l\'hora que es mirava; amb la temperatura, torna al radar', async () => {
+    const { map, rerender } = await open();
+    await press('button', CA.mapSpanHistory);
+    fireEvent.change(bar(), { target: { value: '10' } });
+    await wait(150);
+    rerender({ showLayerMenu: true });
+    await wait(30);
+    expect(screen.getAllByText(/Només a «2.h»/).length).toBeGreaterThan(0);
+    await press('radio', /^GOES/);
+    await wait(250);
+    expect(history(map)).toContain(`goes-gibsColour-${IR_STEPS[10]}`);
+    await press('radio', 'Temperatura');
+    expect(history(map)).toEqual([]);
+    expect(screen.getByRole('slider', { name: CA.radarTimeline })).toBeInTheDocument();
+    expect(map.errors).toEqual([]);
+  });
+
+  it('les Masses d\'aire fora de la zona de Meteosat, amb el mosaic de cada 3 h', async () => {
+    window.localStorage.setItem('meteoai_radar_layers', JSON.stringify({ clouds: 'airmass' }));
+    const { map } = await open({ lat: 40, lon: -90 });
+    await act(async () => { map.center = { lng: -90, lat: 40 }; map.emit('moveend'); await sleep(20); });
+    await press('button', CA.mapSpanHistory);
+    await arrive(map);
+    expect(bar()).toHaveAttribute('max', '8');
+    expect(shown(map)).toEqual([`airmass-airmassRing-${AIRMASS_RING_LATEST}`]);
+  });
+
+  it('l\'ombra de la nit és la de l\'hora de la imatge que es veu, i en tornar a les 2 h, la d\'ara', async () => {
+    window.localStorage.setItem('meteoai_radar_layers', JSON.stringify({ clouds: 'hd', night: true }));
+    const { map } = await open();
+    const night = () => JSON.stringify((map.sources.get('night-source') as { data: unknown }).data);
+    await press('button', CA.mapSpanHistory);
+    await arrive(map);
+    await wait(150);
+    fireEvent.change(bar(), { target: { value: '4' } });
+    await wait(200);
+    // Mentre la imatge carrega, encara la de l'anterior.
+    expect(night()).toBe(JSON.stringify(computeNightFeatures(MTG_LATEST * 1000)));
+    await arrive(map);
+    expect(night()).toBe(JSON.stringify(computeNightFeatures(IR_STEPS[4] * 1000)));
+    await press('button', CA.mapSpanRecent);
+    expect(night()).not.toBe(JSON.stringify(computeNightFeatures(IR_STEPS[4] * 1000)));
+  });
+
+  it('passar al vent torna a les 2 h', async () => {
+    const onSpanChange = vi.fn();
+    const { map, rerender } = await open({ onSpanChange });
+    await press('button', CA.mapSpanHistory);
+    rerender({ onSpanChange, view: 'wind' });
+    await wait(30);
+    expect(onSpanChange).toHaveBeenLastCalledWith('radar');
+    expect(history(map)).toEqual([]);
+    rerender({ onSpanChange, view: 'radar' });
+    await wait(30);
+    expect(screen.getByRole('slider', { name: CA.radarTimeline })).toBeInTheDocument();
   });
 });

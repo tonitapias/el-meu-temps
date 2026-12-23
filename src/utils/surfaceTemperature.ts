@@ -135,6 +135,22 @@ export const nearestValidTime = (validTimes: ReadonlyArray<string>, atSec: numbe
   return best !== null && bestDistance <= MAX_VALID_DISTANCE_MS ? best : null;
 };
 
+/** Cada quant passa un model i cada quant en dona una hora (segons). */
+export interface ModelCycle { runSec: number; stepSec: number }
+
+/**
+ * La passada i l'hora vàlida d'un instant, també d'abans que comencés l'última passada (el satèl·lit de fa 24 h amb les isobares):
+ * llavors, la passada que cobria aquella hora, que el dipòsit encara guarda (comprovat fins a 72 h enrere, 23/12/2026).
+ */
+export const fieldTimeAt = (meta: SpatialLatest, atSec: number, { runSec, stepSec }: ModelCycle): { reference: string; valid: string } | null => {
+  const valid = nearestValidTime(meta.valid_times, atSec);
+  if (valid) return { reference: meta.reference_time, valid };
+  const pastSec = Math.round(atSec / stepSec) * stepSec;
+  if (pastSec >= Date.parse(meta.reference_time) / 1000) return null;
+  const iso = (sec: number) => new Date(sec * 1000).toISOString();
+  return { reference: iso(Math.floor(pastSec / runSec) * runSec), valid: iso(pastSec) };
+};
+
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** Fitxer .om d'una hora d'una passada: …/{domini}/2026/12/09/0900Z/2026-12-09T1600.om */

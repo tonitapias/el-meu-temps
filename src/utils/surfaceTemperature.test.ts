@@ -11,6 +11,7 @@ import {
   UPPER_TEMP_STOPS,
   MID_TEMP_STOPS,
   TEMP_LEVEL_HPA,
+  fieldTimeAt,
   nearestValidTime,
   rainOverTempPaint,
   rainOverTempRgba,
@@ -97,6 +98,31 @@ describe('nearestValidTime', () => {
     expect(nearestValidTime(times, at('2026-12-09T07:00Z'))).toBeNull();
     expect(nearestValidTime(times, at('2026-12-09T12:20Z'))).toBe('2026-12-09T11:00Z');
     expect(nearestValidTime(times, at('2026-12-09T12:40Z'))).toBeNull();
+  });
+});
+
+describe('fieldTimeAt', () => {
+  const meta = { reference_time: '2026-12-23T12:00:00Z', valid_times: ['2026-12-23T12:00Z', '2026-12-23T15:00Z', '2026-12-23T18:00Z'] };
+  const cycle = { runSec: 6 * 3600, stepSec: 3 * 3600 };
+  const at = (iso: string) => Date.parse(iso) / 1000;
+  const url = (iso: string) => {
+    const field = fieldTimeAt(meta, at(iso), cycle);
+    return field && spatialFileUrl('ecmwf_ifs025', field.reference, field.valid).split('ecmwf_ifs025/')[1];
+  };
+
+  it("de l'última passada, si té l'hora", () => {
+    expect(fieldTimeAt(meta, at('2026-12-23T14:40Z'), cycle)).toEqual({ reference: meta.reference_time, valid: '2026-12-23T15:00Z' });
+    expect(url('2026-12-23T11:00Z')).toBe('2026/12/23/1200Z/2026-12-23T1200.om');
+  });
+
+  it("d'abans que comencés, de la passada que cobria aquella hora", () => {
+    expect(url('2026-12-23T10:00Z')).toBe('2026/12/23/0600Z/2026-12-23T0900.om');
+    expect(url('2026-12-23T07:00Z')).toBe('2026/12/23/0600Z/2026-12-23T0600.om');
+    expect(url('2026-12-22T22:00Z')).toBe('2026/12/22/1800Z/2026-12-22T2100.om');
+  });
+
+  it("més enllà de l'última hora, cap", () => {
+    expect(fieldTimeAt(meta, at('2026-12-23T23:00Z'), cycle)).toBeNull();
   });
 });
 

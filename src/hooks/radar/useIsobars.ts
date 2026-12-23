@@ -14,9 +14,10 @@
 import { useEffect, useRef, useState, MutableRefObject } from 'react';
 import type { Map, GeoJSONSource, FilterSpecification } from 'mapbox-gl';
 import { Z_LAYERS } from '../../utils/radarPhysics';
-import { nearestValidTime, spatialFileUrl, type SpatialLatest } from '../../utils/surfaceTemperature';
+import { fieldTimeAt, spatialFileUrl, type SpatialLatest } from '../../utils/surfaceTemperature';
 import {
   ISOBAR_COLORS,
+  ISOBAR_CYCLE,
   ISOBAR_DOMAIN,
   ISOBAR_HALO_WIDTH,
   ISOBAR_LABEL,
@@ -121,7 +122,7 @@ interface Params {
   enabled: boolean;
   /** En superfície (pressió a nivell del mar) o en alçada (isohipses de 500 hPa). */
   level: IsobarLevel;
-  /** Fotograma del radar que es veu (segons); null abans de tenir-ne: llavors, ara. */
+  /** Fotograma del radar que es veu, o hora de la previsió o del satèl·lit (segons); null abans de tenir-ne: llavors, ara. */
   frameTimestamp: number | null;
   theme: IsobarTheme;
   /** Lletres d'alta i baixa de l'idioma (A/B, H/L, A/D). */
@@ -154,7 +155,9 @@ export function useIsobars({ mapRef, styleReadyRef, webglKey, enabled, level, fr
   useEffect(() => { lettersRef.current = letters; }, [letters]);
 
   // Hora del model més propera al fotograma i què es vol veure.
-  const valid = latest ? nearestValidTime(latest.meta.valid_times, frameTimestamp ?? latest.loadedSec) : null;
+  const field = latest ? fieldTimeAt(latest.meta, frameTimestamp ?? latest.loadedSec, ISOBAR_CYCLE) : null;
+  const valid = field?.valid ?? null;
+  const reference = field?.reference ?? null;
   const wantedKey = enabled && valid && cover ? `${level}|${valid}|${cover.read.join(',')}|${cover.step}|${cover.iterations}` : null;
 
   // 1. Lector i hores del model, només amb la capa activa.
@@ -208,7 +211,7 @@ export function useIsobars({ mapRef, styleReadyRef, webglKey, enabled, level, fr
   useEffect(() => {
     const map = mapRef.current;
     const lib = libRef.current;
-    if (!wantedKey || !valid || !cover || !map || !lib || !latest) return;
+    if (!wantedKey || !valid || !reference || !cover || !map || !lib) return;
     const key = wantedKey;
     const validSec = Date.parse(valid) / 1000;
 
@@ -248,7 +251,7 @@ export function useIsobars({ mapRef, styleReadyRef, webglKey, enabled, level, fr
     const controller = new AbortController();
     let cancelled = false;
     const { variable, scale } = ISOBAR_LEVELS[level];
-    const url = spatialFileUrl(ISOBAR_DOMAIN, latest.meta.reference_time, valid);
+    const url = spatialFileUrl(ISOBAR_DOMAIN, reference, valid);
     readEcmwfZone(lib, url, variable, cover.read, controller.signal)
       .then((zone) =>
         runJob({
@@ -277,7 +280,7 @@ export function useIsobars({ mapRef, styleReadyRef, webglKey, enabled, level, fr
       controller.abort();
       map.off('idle', onIdle);
     };
-  }, [wantedKey, level, valid, cover, latest, mapRef, styleReadyRef]);
+  }, [wantedKey, level, valid, reference, cover, mapRef, styleReadyRef]);
 
   // 3b. Lectura per avançat de les hores següents, un cop la d'ara ja es veu: el fitxer queda a la memòria de blocs de la
   // biblioteca i, en arribar-hi, només cal traçar-les.
@@ -291,21 +294,21 @@ export function useIsobars({ mapRef, styleReadyRef, webglKey, enabled, level, fr
     const done = prefetchedRef.current;
     const keyOf = (time: string) => `${level}|${time}|${cover?.read.join(',')}`;
     const next = prefetchKey && latest && cover
-      ? prefetchKey.split(',').flatMap((sec) => nearestValidTime(latest.meta.valid_times, Number(sec)) ?? []) : [];
+      ? prefetchKey.split(',').flatMap((sec) => fieldTimeAt(latest.meta, Number(sec), ISOBAR_CYCLE) ?? []) : [];
     // Les que ja no calen es cancel·len (en pausa, totes); la d'ara, no: qui la dibuixa n'aprofita els blocs.
-    const keep = new Set([...next, ...(valid ? [valid] : [])].map(keyOf));
+    const keep = new Set([...next.map((f) => f.valid), ...(valid ? [valid] : [])].map(keyOf));
     reading.forEach((controller, key) => {
       if (keep.has(key)) return;
       reading.delete(key);
       controller.abort();
     });
     if (!isShown || !lib || !latest || !cover) return;
-    next.forEach((time) => {
-      const key = keyOf(time);
+    next.forEach((ahead) => {
+      const key = keyOf(ahead.valid);
       if (done.has(key) || reading.has(key)) return;
       const controller = new AbortController();
       reading.set(key, controller);
-      readEcmwfZone(lib, spatialFileUrl(ISOBAR_DOMAIN, latest.meta.reference_time, time), ISOBAR_LEVELS[level].variable, cover.read, controller.signal)
+      readEcmwfZone(lib, spatialFileUrl(ISOBAR_DOMAIN, ahead.reference, ahead.valid), ISOBAR_LEVELS[level].variable, cover.read, controller.signal)
         .then(() => {
           done.add(key);
           while (done.size > MAX_PREFETCHED) done.delete(done.values().next().value as string);

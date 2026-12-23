@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { forecastDayLabel } from './forecastDayLabel';
+import { forecastDayLabel, pastDayLabel } from './forecastDayLabel';
 import { placeZone } from './placeClock';
 
 const at = (iso: string) => Date.parse(iso) / 1000;
 const label = (iso: string, nowIso: string, zone: ReturnType<typeof placeZone>) => forecastDayLabel(at(iso), at(nowIso), 'ca', 'Avui', 'Demà', zone);
+
+describe('pastDayLabel', () => {
+  const past = (iso: string, nowIso: string) => pastDayLabel(at(iso), at(nowIso), 'ca', 'Avui', 'Ahir', placeZone('Europe/Madrid', 3600));
+
+  it('avui, ahir i, més enrere, el dia de la setmana, pel calendari del lloc', () => {
+    expect(past('2026-12-22T23:10:00Z', '2026-12-23T16:00:00Z')).toBe('Avui');
+    expect(past('2026-12-22T22:50:00Z', '2026-12-23T16:00:00Z')).toBe('Ahir');
+    expect(past('2026-12-21T12:00:00Z', '2026-12-23T16:00:00Z')).toMatch(/21/);
+  });
+});
 
 describe('forecastDayLabel', () => {
   const madrid = placeZone('Europe/Madrid', 3600);

@@ -16,7 +16,9 @@ import {
   getCloudSource,
   hdAgencyForPoint,
   tempLevelOf,
+  airmassRestSlot,
   airmassSourceForPoint,
+  seesAirmassRest,
   computeAirmassSlot,
   withCloudSatellite,
   isMeteosatOnlyView,
@@ -38,6 +40,7 @@ import { RadarLegend } from './radar/RadarLegend';
 import { WindTimeline } from './radar/WindTimeline';
 import { WindModeToggle } from './radar/WindModeToggle';
 import { TemperatureTimeline } from './radar/TemperatureTimeline';
+import { SatelliteTimeline } from './radar/SatelliteTimeline';
 import { MapSpanToggle, type MapSpan } from './radar/MapSpanToggle';
 import { BackToNowButton } from './radar/MapTimeBar';
 import { ProjectionBadge } from './radar/ProjectionBadge';
@@ -51,6 +54,8 @@ import { useMapLifecycle } from '../hooks/radar/useMapLifecycle';
 import { useAirmassTimeline, useAmericasLightningTimeline, useGibsTimeline, useHdTimeline, useLightningTimeline } from '../hooks/radar/useHdTimeline';
 import { useCloudSatellite, type CloudView } from '../hooks/radar/useCloudSatellite';
 import { useSurfaceTemperature } from '../hooks/radar/useSurfaceTemperature';
+import { useSatelliteImage } from '../hooks/radar/useSatelliteImage';
+import { useStepPlayback } from '../hooks/radar/useStepPlayback';
 import { useIsobars } from '../hooks/radar/useIsobars';
 import { useColdCores } from '../hooks/radar/useColdCores';
 import { useIsotherms } from '../hooks/radar/useIsotherms';
@@ -68,12 +73,13 @@ import { isobarThemeFor } from '../utils/isobars';
 import { TEMP_LEVEL_HPA, type TempLevel } from '../utils/surfaceTemperature';
 import { JET_MAX_ZOOM, windViewOverlays } from '../utils/windField';
 import { nearestStepIndex, temperatureForecastOverlays } from '../utils/temperatureForecast';
+import { hasSatelliteHistory, satelliteHistoryOverlays, satelliteHistorySteps, satelliteTrackOf, withoutSatellites } from '../utils/satelliteHistory';
 import type { MapProbeKind, MapProbeValue } from '../utils/mapProbe';
 import { MapProbe } from './radar/MapProbe';
 import { MapLoadingNotice } from './radar/MapLoadingNotice';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
 import { useSettledValue } from '../hooks/useSettledValue';
-import { forecastDayLabel } from '../utils/forecastDayLabel';
+import { forecastDayLabel, pastDayLabel } from '../utils/forecastDayLabel';
 import { deviceZone, placeTime } from '../utils/placeClock';
 import type { ZoneCtx } from '../utils/solar/solarTime';
 
@@ -93,6 +99,9 @@ if (MAPBOX_TOKEN) {
 export type RadarMapView = 'radar' | 'wind';
 
 const NO_PREFETCH: ReadonlyArray<number> = [];
+const NO_STEPS: ReadonlyArray<number> = [];
+/** El mosaic mundial al voltant de la imatge de Meteosat (airmassRestSlot). */
+const AIRMASS_REST = { agency: 'airmass', variant: 'airmassRest' } as const;
 const DEVICE_ZONE = deviceZone();
 
 // Què pinten els colors del mapa de vent (vent o ratxes): es recorda d'una vegada per l'altra.
@@ -124,8 +133,8 @@ interface RadarMapProps {
   setShowLayerMenu: Dispatch<SetStateAction<boolean>>;
   /** Minuts de projecció que hi ha després de l'última imatge del radar (0, cap): per a la capçalera del modal. */
   onProjectionChange?: (minutes: number) => void;
-  /** Si al radar es mira la temperatura a 6 dies («Radar · 6 dies»): també per a la capçalera. */
-  onForecastChange?: (on: boolean) => void;
+  /** Quines hores es miren al radar («Radar · 6 dies», «2 h · 24 h»): també per a la capçalera. */
+  onSpanChange?: (span: MapSpan) => void;
   /** El fus del lloc consultat: totes les hores del mapa són les d'allà, també amb el mapa mogut. Sense, el del dispositiu. */
   zone?: ZoneCtx;
 }
@@ -138,21 +147,26 @@ const WIND_STEP_MS = 900;
 const WIND_PREFETCH = 4;
 // La temperatura a 6 dies, igual: una hora de l'AROME HD són de 200 a 360 KB, i la resta, de 60 a 140.
 const TEMP_PREFETCH = 4;
-// En arrossegar la seva barra, l'hora on s'atura el dit: les del camí no es demanen (el vent ho fa a useWindField).
-const TEMP_SEEK_SETTLE_MS = 120;
+// En arrossegar la seva barra o la del satèl·lit, l'hora on s'atura el dit: les del camí no es demanen (el vent ho fa a
+// useWindField).
+const SEEK_SETTLE_MS = 120;
 // Reproduint, les línies de sobre (isobares, isotermes, nuclis freds) surten d'un altre fitxer i poden arribar més tard que
 // la temperatura: s'esperen, però com a molt aquesta estona, per si no arriben mai.
 const TEMP_LINES_WAIT_MS = 3000;
-// I, quan arriben, es deixen veure almenys aquesta estona.
-const TEMP_LINES_SEEN_MS = 350;
-// Quant ha de durar una càrrega del vent o de la temperatura perquè surti l'avís «Carregant…».
+// El satèl·lit de 24 h: quant es veu cada imatge en reproduir-lo i quantes se'n llegeixen per avançat. Una imatge són de quatre a
+// dotze tessel·les i triga prop d'un segon: amb tres per avançat, n'hi ha una de nova cada mig segon.
+const HISTORY_STEP_MS = 500;
+const HISTORY_PREFETCH = 3;
+// Les isobares, que canvien cada tres hores, es llegeixen per avançat amb les imatges i no triguen gaire.
+const HISTORY_LINES_WAIT_MS = 1500;
+// Quant ha de durar una càrrega del vent, de la temperatura o del satèl·lit de 24 h perquè surti l'avís «Carregant…».
 const MAP_LOADING_DELAY_MS = 600;
 // Cada quant es mira si l'última imatge del radar encara és d'ara i si ja en toca una de nova: en surt una cada 10 min i
 // arriba 1 o 2 min després. La llista no es demana més d'un cop per minut (manifestFreshUntil).
 const CLOCK_MS = 30_000;
 const NEXT_RADAR_IMAGE_SEC = 11 * 60;
 
-export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMenu, setShowLayerMenu, onProjectionChange, onForecastChange, zone = DEVICE_ZONE }: RadarMapProps) {
+export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMenu, setShowLayerMenu, onProjectionChange, onSpanChange, zone = DEVICE_ZONE }: RadarMapProps) {
   // L'idioma de l'app (usePreferences().lang, vegeu src/i18n.ts).
   const { t, lang } = useTranslation();
 
@@ -192,7 +206,14 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   const [forecastAtSec, setForecastAtSec] = useState<number | null>(null);
   if (forecastAtSec !== null && !canForecast) setForecastAtSec(null);
   const isForecast = canForecast && forecastAtSec !== null;
-  useEffect(() => { onForecastChange?.(isForecast); }, [isForecast, onForecastChange]);
+  // «2 h · 24 h»: amb un satèl·lit de fons («Núvols HD» o «Masses d'aire»), la barra passa a les seves imatges de les últimes 24
+  // hores. També s'obre sempre amb les 2 h, i en treure el satèl·lit hi torna.
+  const canHistory = !isWind && hasSatelliteHistory(overlays);
+  const [historyOn, setHistoryOn] = useState(false);
+  if (historyOn && !canHistory) setHistoryOn(false);
+  const isHistory = canHistory && historyOn;
+  const span: MapSpan = isForecast ? 'forecast' : isHistory ? 'history' : 'radar';
+  useEffect(() => { onSpanChange?.(span); }, [span, onSpanChange]);
   // Al mapa de vent, el fons és sempre el fosc: l'estil no surt al menú del vent i el Clar o el Relleu aclarien els
   // colors (ja no quadraven amb la llegenda) i tornaven fosques les isobares i els noms, que es perdien sobre el blau.
   // La preferència de l'usuari no canvia: en tornar al radar, hi és.
@@ -202,7 +223,8 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   // El que ha triat l'usuari, o les capes del mapa de vent. El menú i les preferències, sempre `overlays`; la càmera,
   // aquestes: el satèl·lit dels «Núvols» el posa l'app i no ha de moure el mapa.
   const chosenOverlays = useMemo(
-    () => (isWind ? windViewOverlays(overlays) : isForecast ? temperatureForecastOverlays(overlays) : overlays), [isWind, isForecast, overlays]);
+    () => (isWind ? windViewOverlays(overlays) : isForecast ? temperatureForecastOverlays(overlays) : isHistory ? satelliteHistoryOverlays(overlays) : overlays),
+    [isWind, isForecast, isHistory, overlays]);
   // «Núvols»: Meteosat mentre el mapa només veu la seva zona, i l'IR global a la resta (useCloudSatellite). On mira el
   // mapa: el lloc consultat en obrir-se, i després l'efecte 2d.
   const wantsClouds = getCloudSource(chosenOverlays) === 'global';
@@ -217,12 +239,13 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   // El que es dibuixa.
   const mapOverlays = useMemo(() => (cloudSatellite ? withCloudSatellite(chosenOverlays, cloudSatellite) : chosenOverlays), [chosenOverlays, cloudSatellite]);
   const viewRef = useRef<RadarMapView>(view);
-  const isForecastRef = useRef(isForecast);
+  const spanRef = useRef(span);
   const cloudSatelliteRef = useRef<HdAgency | null>(cloudSatellite);
   const withoutGlobalCloudsRef = useRef(withoutGlobalClouds);
   const forMap = useCallback((o: Overlays) => {
     if (viewRef.current === 'wind') return windViewOverlays(o);
-    if (isForecastRef.current && o.airmass && o.airmassSurface) return temperatureForecastOverlays(o);
+    if (spanRef.current === 'forecast' && o.airmass && o.airmassSurface) return temperatureForecastOverlays(o);
+    if (spanRef.current === 'history' && hasSatelliteHistory(o)) return satelliteHistoryOverlays(o);
     return cloudSatelliteRef.current ? withCloudSatellite(o, cloudSatelliteRef.current) : o;
   }, []);
 
@@ -235,6 +258,17 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   const overlaysRef = useRef<Overlays>(mapOverlays);
   const chosenOverlaysRef = useRef<Overlays>(chosenOverlays);
   const currentFrameTimestampRef = useRef<number | null>(null);
+  // Les capes de l'animació del radar. Amb les 24 h, sense el satèl·lit, que el porta useSatelliteImage: però fins que la seva
+  // primera imatge no és a punt, es queda la de l'animació i el mapa no parpelleja.
+  const animationOverlaysRef = useRef<Overlays>(mapOverlays);
+  const historyShownRef = useRef(false);
+  const setMapOverlaysNow = useCallback((next: Overlays) => {
+    const drawn = forMap(next);
+    overlaysRef.current = drawn;
+    animationOverlaysRef.current = historyShownRef.current && spanRef.current === 'history' && hasSatelliteHistory(next) ? withoutSatellites(drawn) : drawn;
+  }, [forMap]);
+  /** De quina hora és l'ombra de la nit: la de la imatge de les 24 h que es veu, o ara (null). */
+  const nightAtSecRef = useRef<number | null>(null);
 
   // L'hora del lloc consultat i sempre en 24 h: abans era la del mòbil i, en anglès, sortia «05:00 PM», que no cap a la barra.
   const formatTime = useCallback((ts?: number | null) => placeTime(ts, zone), [zone]);
@@ -243,10 +277,10 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   const toggleOverlay = useCallback((key: OverlayToggleKey) => {
     setOverlays(prev => {
       const next = { ...prev, [key]: !prev[key] };
-      overlaysRef.current = forMap(next);
+      setMapOverlaysNow(next);
       return next;
     });
-  }, [forMap]);
+  }, [setMapOverlaysNow]);
 
   // Núvols: l'IR global, els satèl·lits HD i l'Airmass són excloents (CloudSource).
   const setCloudSource = useCallback((source: CloudSource) => {
@@ -259,15 +293,16 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
         hdHimawari: source === 'himawari',
         airmass: source === 'airmass'
       };
-      overlaysRef.current = forMap(next);
+      setMapOverlaysNow(next);
       return next;
     });
-  }, [forMap]);
+  }, [setMapOverlaysNow]);
 
   // Font d'Airmass d'on mira el mapa (el centre): MSG a la seva zona, el mosaic a la resta. Comença per la del lloc
   // consultat i canvia en moure el mapa (efecte 2d). Abans era sempre la del lloc: des d'Europa, en anar a Amèrica o a
   // l'Àsia (p. ex. passant per GOES o Himawari), la imatge de MSG, que no hi arriba, deixava la capa buida.
   const [airmassSource, setAirmassSource] = useState<AirmassSource>(() => airmassSourceForPoint(lat, lon));
+  // La que dibuixa l'animació del radar: canvia una mica més tard (efecte 2e).
   const airmassSourceRef = useRef(airmassSource);
 
   // Què es veu al mapa de vent (vent, ratxes o jet), desat al dispositiu.
@@ -303,25 +338,26 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     lang
   });
 
-  const { syncAtmosphere, syncLighting } = useAstroEngine({
+  const { syncAtmosphere, syncLighting, syncNight } = useAstroEngine({
     mapRef,
     lat,
     lon,
     activeBaseLayer: mapBase,
     currentFrameTimestampRef,
-    styleReadyRef
+    styleReadyRef,
+    nightAtSecRef
   });
 
   useJetCrashGuard(jetOn);
 
   // Hores pròpies de cada satèl·lit HD i dels llamps: només es demanen amb la
   // capa activa (les de Meteosat, més amunt).
-  const { timelineRef: goesTimelineRef, version: goesTimelineVersion } = useGibsTimeline('goes', mapOverlays.hdGoes);
-  const { timelineRef: himawariTimelineRef, version: himawariTimelineVersion } = useGibsTimeline('himawari', mapOverlays.hdHimawari);
+  const { timelineRef: goesTimelineRef, version: goesTimelineVersion, state: goesTimeline } = useGibsTimeline('goes', mapOverlays.hdGoes);
+  const { timelineRef: himawariTimelineRef, version: himawariTimelineVersion, state: himawariTimeline } = useGibsTimeline('himawari', mapOverlays.hdHimawari);
   const gibsTimelineRefs = useMemo(() => ({ goes: goesTimelineRef, himawari: himawariTimelineRef }), [goesTimelineRef, himawariTimelineRef]);
   const { timelineRef: lightningTimelineRef, version: lightningTimelineVersion } = useLightningTimeline(mapOverlays.lightning);
   const { timelineRef: americasLightningTimelineRef, version: americasLightningTimelineVersion } = useAmericasLightningTimeline(mapOverlays.lightning);
-  const { timelineRef: airmassTimelineRef, version: airmassTimelineVersion } = useAirmassTimeline(mapOverlays.airmass);
+  const { timelineRef: airmassTimelineRef, version: airmassTimelineVersion, state: airmassTimeline } = useAirmassTimeline(mapOverlays.airmass);
 
   const {
     isPlaying, pausePlayback, currentFrameTimestamp, frameIndex, frameTimes, nowIndex, seekFrame,
@@ -330,7 +366,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   } = useRadarAnimation({
     withoutGlobalCloudsRef,
     mapRef,
-    overlaysRef,
+    overlaysRef: animationOverlaysRef,
     currentFrameTimestampRef,
     syncLighting,
     syncAtmosphere,
@@ -377,16 +413,79 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   const [tempPlaying, setTempPlaying] = useState(false);
   const tempIndex = isForecast && tempSelSec !== null ? nearestStepIndex(tempSteps, tempSelSec) : 0;
   const tempAtSec = isForecast ? tempSteps[tempIndex] : null;
-  const tempSettledSec = useSettledValue(tempAtSec, TEMP_SEEK_SETTLE_MS);
-  // L'hora de les capes del model: la de la previsió o la de la imatge del radar que es veu.
-  const modelAtSec = !isForecast ? currentFrameTimestamp : tempPlaying ? tempAtSec : tempSettledSec ?? tempAtSec;
+  const tempSettledSec = useSettledValue(tempAtSec, SEEK_SETTLE_MS);
+
+  // Barra de les últimes 24 h del satèl·lit. L'hora triada es desa en segons: en canviar de satèl·lit o entre infraroig i color
+  // l'última imatge és una altra, i es queda a l'hora que es mirava. null, l'última: si en surt una de nova, s'hi posa sola.
+  const satelliteTrack = useMemo(
+    () => (isHistory ? satelliteTrackOf(chosenOverlays, { meteosat: hdTimeline, goes: goesTimeline, himawari: himawariTimeline, airmass: airmassTimeline }, airmassSource) : null),
+    [isHistory, chosenOverlays, hdTimeline, goesTimeline, himawariTimeline, airmassTimeline, airmassSource]);
+  const satelliteSteps = useMemo(() => (satelliteTrack ? satelliteHistorySteps(satelliteTrack) : NO_STEPS), [satelliteTrack]);
+  const [satelliteSelSec, setSatelliteSelSec] = useState<number | null>(null);
+  const [satellitePlaying, setSatellitePlaying] = useState(false);
+  const satelliteLast = satelliteSteps.length - 1;
+  const satelliteIndex = satelliteSelSec !== null ? nearestStepIndex(satelliteSteps, satelliteSelSec) : Math.max(0, satelliteLast);
+  const satelliteAtSec = satelliteSteps[satelliteIndex] ?? null;
+  const satelliteSettledSec = useSettledValue(satelliteAtSec, SEEK_SETTLE_MS);
+  const satellitePrefetchSecs = useMemo(
+    () => (satellitePlaying ? satelliteSteps.slice(satelliteIndex + 1, satelliteIndex + 1 + HISTORY_PREFETCH) : NO_PREFETCH),
+    [satellitePlaying, satelliteSteps, satelliteIndex]);
+  // Reproduint, la de la barra; arrossegant-la, la d'on s'atura el dit (si encara és una de les hores d'aquest satèl·lit).
+  const satelliteWantedSec = !satellitePlaying && satelliteSettledSec !== null && satelliteSteps.includes(satelliteSettledSec) ? satelliteSettledSec : satelliteAtSec;
+  const satelliteHistory = useSatelliteImage({
+    mapRef,
+    styleReadyRef,
+    webglKey,
+    enabled: isHistory,
+    track: satelliteTrack,
+    atSec: satelliteWantedSec,
+    prefetchSecs: satellitePrefetchSecs
+  });
+  const satelliteIsShown = satelliteHistory.state === 'ready' && satelliteHistory.shownSec === satelliteAtSec;
+
+  // Masses d'aire mirant Europa o Àfrica: al voltant de la imatge de Meteosat, el mosaic mundial de la mateixa hora (cada 3 h).
+  // Amb el mapa a prop no demana cap tessel·la. Les hores que vénen (les de l'animació o les de la reproducció de les 24 h) es
+  // llegeixen per avançat: gairebé sempre és la mateixa imatge o una més.
+  const showAirmass = mapOverlays.airmass && !mapOverlays.airmassSurface;
+  const airmassAtSec = isHistory ? satelliteWantedSec : currentFrameTimestamp;
+  // En sortir de la zona de Meteosat, el mosaic del voltant es queda fins que el mosaic sencer ja és al mapa (efecte 2e): si no,
+  // en girar el globus tot quedava negre un moment.
+  const [airmassLeaving, setAirmassLeaving] = useState<AirmassSource>(airmassSource);
+  const airmassRestSource = airmassSource === 'msg' ? 'msg' : airmassLeaving;
+  const airmassNextSecs = isHistory ? satellitePrefetchSecs : isPlaying ? frameTimes : NO_PREFETCH;
+  const [airmassRestSec, airmassRestNextSecs] = useMemo((): [number | null, readonly number[]] => {
+    const { status, timeline: published, nowSec } = airmassTimeline;
+    if (!showAirmass || airmassAtSec === null || (status !== 'ready' && status !== 'failed')) return [null, NO_PREFETCH];
+    const slotAt = (sec: number) => airmassRestSlot(sec, published, nowSec, airmassRestSource);
+    const slot = slotAt(airmassAtSec);
+    const next = new Set(airmassNextSecs.map(slotAt).filter((s): s is number => s !== null && s !== slot));
+    return [slot, [...next]];
+  }, [showAirmass, airmassAtSec, airmassNextSecs, airmassTimeline, airmassRestSource]);
+  const airmassRest = useSatelliteImage({
+    mapRef,
+    styleReadyRef,
+    webglKey,
+    enabled: airmassRestSec !== null,
+    track: AIRMASS_REST,
+    atSec: airmassRestSec,
+    prefetchSecs: airmassRestNextSecs
+  });
+  // L'hora del mosaic va a la llegenda només si se'n veu alguna part (efecte 2d).
+  const [restInView, setRestInView] = useState(false);
+
+  // L'hora de les capes del model: la de la previsió, la de la imatge del satèl·lit de les 24 h o la de la del radar que es veu.
+  const modelAtSec = isForecast ? (tempPlaying ? tempAtSec : tempSettledSec ?? tempAtSec)
+    : isHistory ? satelliteWantedSec : currentFrameTimestamp;
   const tempPrefetchSecs = useMemo(
     () => (isForecast && tempPlaying ? tempSteps.slice(tempIndex + 1, tempIndex + 1 + TEMP_PREFETCH) : NO_PREFETCH),
     [isForecast, tempPlaying, tempSteps, tempIndex]);
-  const changeSpan = useCallback((span: MapSpan) => {
+  const changeSpan = useCallback((next: MapSpan) => {
     setTempSelSec(null);
     setTempPlaying(false);
-    setForecastAtSec(span === 'forecast' ? Date.now() / 1000 : null);
+    setForecastAtSec(next === 'forecast' ? Date.now() / 1000 : null);
+    setSatelliteSelSec(null);
+    setSatellitePlaying(false);
+    setHistoryOn(next === 'history');
   }, []);
   const surfaceTemp = useSurfaceTemperature({
     mapRef,
@@ -402,12 +501,12 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   });
   // El punt que llegeix la barra: el del mig del mapa, que és el lloc consultat fins que es mou.
   const point = useMapPoint(mapRef, webglKey, lat, lon);
-  // La pluja en aquest punt a cada imatge, per a la barra; al mapa de vent i a la previsió no cal.
-  const placeRain = useRadarPlaceRain(isWind || isForecast ? null : timeline, point.lat, point.lon);
+  // La pluja en aquest punt a cada imatge, per a la barra; al mapa de vent, a la previsió i a les 24 h no cal.
+  const placeRain = useRadarPlaceRain(isWind || span !== 'radar' ? null : timeline, point.lat, point.lon);
   const projectionMinutes = nowIndex >= 0 && nowIndex < frameTimes.length - 1
     ? Math.round((frameTimes[frameTimes.length - 1] - frameTimes[nowIndex]) / 60) : 0;
   useEffect(() => { onProjectionChange?.(projectionMinutes); }, [projectionMinutes, onProjectionChange]);
-  const shownProjection = !isWind && !isForecast && nowIndex >= 0 && frameIndex > nowIndex && frameIndex < frameTimes.length
+  const shownProjection = !isWind && span === 'radar' && nowIndex >= 0 && frameIndex > nowIndex && frameIndex < frameTimes.length
     ? Math.round((frameTimes[frameIndex] - frameTimes[nowIndex]) / 60) : null;
 
   // Barra de previsió del mapa de vent: l'hora triada i la reproducció van lligades a quan s'ha obert (en tornar-hi,
@@ -430,11 +529,11 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     webglKey,
     enabled: mapOverlays.isobars,
     level: mapOverlays.isobarsUpper ? 'upper' : 'surface',
-    // Al mapa de vent, les isobares de l'hora del vent; amb la temperatura a 6 dies, les de la seva.
+    // Al mapa de vent, les isobares de l'hora del vent; amb la temperatura a 6 dies o el satèl·lit de 24 h, les de la seva.
     frameTimestamp: isWind ? windAtSec : modelAtSec,
     theme: isobarThemeFor(mapBase, mapOverlays),
     letters: isobarLetters,
-    prefetchSecs: tempPrefetchSecs
+    prefetchSecs: isHistory ? satellitePrefetchSecs : tempPrefetchSecs
   });
   // Amb la temperatura a 500 hPa, la del centre de cada embossament d'aire fred, amb la unitat de l'app (com el valor
   // d'un punt, MapProbe: el radar no la pot canviar).
@@ -483,6 +582,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   // temperatura a 6 dies, també en reproduir, que s'atura fins que l'hora següent es veu (l'avís diu per què no avança);
   // no mentre es reprodueix el radar: no espera la temperatura i l'avís s'encenia i s'apagava a cada volta.
   const windLoading = useDelayedFlag(isWind && wind.state === 'loading', MAP_LOADING_DELAY_MS);
+  const satelliteLoading = useDelayedFlag(isHistory && satelliteHistory.state === 'loading', MAP_LOADING_DELAY_MS);
   const surfaceTempLoading = useDelayedFlag(showSurfaceTemp && !isPlaying && surfaceTemp.state === 'loading', MAP_LOADING_DELAY_MS);
 
   // --- El valor d'un punt: un toc al mapa amb la capa de temperatura, o al mapa de vent ---
@@ -571,21 +671,33 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   }, [windPlaying, windIndex, windSteps.length, windOpenedAtSec]);
 
   // La reproducció de la temperatura a 6 dies, com la del vent. A més, cada hora espera les seves línies (isobares,
-  // isotermes, nuclis freds): si no, en passar a la següent se'n cancel·laria la lectura i no sortirien mai.
-  const tempLinesBusy = (mapOverlays.isobars && isobars.state === 'loading') || isothermsBusy || coldCoresBusy;
-  const tempShownRef = useRef<{ sec: number | null; at: number }>({ sec: null, at: 0 });
-  useEffect(() => {
-    if (!tempPlayingNow || !tempIsShown) return;
-    // El temps es compta des que l'hora es veu: que les línies arribin més tard no el torna a començar.
-    const now = performance.now();
-    if (tempShownRef.current.sec !== tempAtSec) tempShownRef.current = { sec: tempAtSec, at: now };
-    const step = WIND_STEP_MS + (tempLinesBusy ? TEMP_LINES_WAIT_MS : 0) - (now - tempShownRef.current.at);
-    const timer = setTimeout(() => {
-      if (tempIndex >= tempSteps.length - 1) setTempPlaying(false);
-      else setTempSelSec(tempSteps[tempIndex + 1]);
-    }, Math.max(TEMP_LINES_SEEN_MS, step));
-    return () => clearTimeout(timer);
-  }, [tempPlayingNow, tempIsShown, tempLinesBusy, tempAtSec, tempIndex, tempSteps]);
+  // isotermes, nuclis freds).
+  const isobarsBusy = mapOverlays.isobars && isobars.state === 'loading';
+  const nextTemp = useCallback(() => {
+    if (tempIndex >= tempSteps.length - 1) setTempPlaying(false);
+    else setTempSelSec(tempSteps[tempIndex + 1]);
+  }, [tempIndex, tempSteps]);
+  useStepPlayback({
+    playing: tempPlayingNow, isShown: tempIsShown, linesBusy: isobarsBusy || isothermsBusy || coldCoresBusy, atSec: tempAtSec,
+    stepMs: WIND_STEP_MS, linesWaitMs: TEMP_LINES_WAIT_MS, onNext: nextTemp
+  });
+  // I la del satèl·lit: comença 24 h enrere i s'atura a l'última imatge.
+  const nextSatellite = useCallback(() => {
+    if (satelliteIndex >= satelliteLast) setSatellitePlaying(false);
+    else setSatelliteSelSec(satelliteIndex + 1 >= satelliteLast ? null : satelliteSteps[satelliteIndex + 1]);
+  }, [satelliteIndex, satelliteLast, satelliteSteps]);
+  useStepPlayback({
+    playing: isHistory && satellitePlaying, isShown: satelliteIsShown, linesBusy: isobarsBusy, atSec: satelliteAtSec,
+    stepMs: HISTORY_STEP_MS, linesWaitMs: HISTORY_LINES_WAIT_MS, onNext: nextSatellite
+  });
+  const seekSatellite = useCallback((index: number) => {
+    setSatellitePlaying(false);
+    setSatelliteSelSec(index >= satelliteLast ? null : satelliteSteps[index]);
+  }, [satelliteLast, satelliteSteps]);
+  const toggleSatellitePlay = useCallback(() => {
+    if (!satellitePlaying && satelliteIndex >= satelliteLast) setSatelliteSelSec(satelliteSteps[0] ?? null);
+    setSatellitePlaying(!satellitePlaying);
+  }, [satellitePlaying, satelliteIndex, satelliteLast, satelliteSteps]);
 
   const seekTemp = useCallback((index: number) => {
     setTempPlaying(false);
@@ -615,14 +727,17 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   // 2. Sincronització global quan canvien els overlays, la baseLayer, la
   // pestanya o el mapa (webglKey). syncLayersState és estable: no s'executa a
   // cada render. Primer, la pestanya i les capes que en depenen, per a l'animació.
+  const historyShown = isHistory && satelliteHistory.shownSec !== null;
   useEffect(() => {
     viewRef.current = view;
-    isForecastRef.current = isForecast;
+    spanRef.current = span;
     cloudSatelliteRef.current = cloudSatellite;
     withoutGlobalCloudsRef.current = withoutGlobalClouds;
     overlaysRef.current = mapOverlays;
+    historyShownRef.current = historyShown;
+    animationOverlaysRef.current = historyShown ? withoutSatellites(mapOverlays) : mapOverlays;
     chosenOverlaysRef.current = chosenOverlays;
-  }, [view, isForecast, cloudSatellite, withoutGlobalClouds, mapOverlays, chosenOverlays]);
+  }, [view, span, cloudSatellite, withoutGlobalClouds, mapOverlays, historyShown, chosenOverlays]);
 
   useEffect(() => {
     syncLayersState(
@@ -633,7 +748,15 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
       radarFramesRef.current.length
     );
     // `withoutGlobalClouds`: amb els «Núvols HD», en sortir de la zona de Meteosat cal l'IR global i les capes no canvien.
-  }, [mapBase, mapOverlays, withoutGlobalClouds, webglKey, syncLayersState, applyFrameVisibility, currentFrameIndexRef, radarFramesRef]);
+    // `historyShown`: amb la primera imatge de les 24 h al mapa, l'animació deixa anar el seu satèl·lit.
+  }, [mapBase, mapOverlays, withoutGlobalClouds, historyShown, webglKey, syncLayersState, applyFrameVisibility, currentFrameIndexRef, radarFramesRef]);
+
+  // 2a. L'ombra de la nit, la de l'hora de la imatge de les 24 h que es veu.
+  const nightAtSec = isHistory ? satelliteHistory.shownSec : null;
+  useEffect(() => {
+    nightAtSecRef.current = nightAtSec;
+    if (mapOverlays.night) syncNight();
+  }, [nightAtSec, mapOverlays.night, syncNight]);
 
   // 2b. Franges HD noves (/hd/meteosat/latest, /hd/goes/latest,
   // /hd/himawari/latest) i d'Airmass (/airmass/latest).
@@ -647,8 +770,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   }, [lightningTimelineVersion, americasLightningTimelineVersion, refreshLightningTimeline]);
 
   // 2d. Font dels «Núvols» i de l'Airmass segons on mira el mapa, en acabar cada moviment (també el vol en canviar
-  // d'ubicació o en triar GOES o Himawari) i en carregar un mapa nou (pèrdua de context WebGL). Si la de l'Airmass canvia
-  // amb la capa a la vista, fora les imatges de l'altra font i es creen les de la nova.
+  // d'ubicació o en triar GOES o Himawari) i en carregar un mapa nou (pèrdua de context WebGL).
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -657,12 +779,10 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
       const bounds = map.getBounds();
       const meteosatOnly = !!bounds && isMeteosatOnlyView([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]);
       const nearest = hdAgencyForPoint(centerLat, lng);
+      setRestInView(!!bounds && seesAirmassRest([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]));
       setCloudView((prev) => (prev.meteosatOnly === meteosatOnly && prev.nearest === nearest ? prev : { meteosatOnly, nearest }));
       const next = airmassSourceForPoint(centerLat, lng);
-      if (next === airmassSourceRef.current) return;
-      airmassSourceRef.current = next;
       setAirmassSource(next);
-      if (overlaysRef.current.airmass) refreshHdTimeline();
     };
     map.on('moveend', followCenter);
     map.on('load', followCenter);
@@ -670,10 +790,31 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
       map.off('moveend', followCenter);
       map.off('load', followCenter);
     };
-  }, [mapRef, webglKey, refreshHdTimeline]);
+  }, [mapRef, webglKey]);
 
-  // 3. Play/Pause: l'animació del radar s'atura en passar al mapa de vent o a la temperatura a 6 dies.
-  const radarBarOff = isWind || isForecast;
+  // 2e. Canvi de font de l'Airmass amb la capa a la vista: fora les imatges de l'altra font i es creen les de la nova. En entrar a
+  // la zona de Meteosat amb el globus a la vista, quan el mosaic que l'envolta ja hi és; en sortir-ne, aquest se'n va quan el mapa
+  // ja té el mosaic sencer.
+  const waitForRest = airmassSource === 'msg' && restInView && airmassRest.state === 'loading';
+  useEffect(() => {
+    if (waitForRest || airmassSourceRef.current === airmassSource) return;
+    airmassSourceRef.current = airmassSource;
+    if (overlaysRef.current.airmass) refreshHdTimeline();
+  }, [airmassSource, waitForRest, refreshHdTimeline]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || airmassSource === 'msg') return;
+    const onIdle = () => setAirmassLeaving(airmassSource);
+    map.on('idle', onIdle);
+    return () => {
+      map.off('idle', onIdle);
+      // En tornar a la zona de Meteosat. Aquí i no en acabar el moviment: el repòs de just després encara el sent `onIdle`.
+      setAirmassLeaving('msg');
+    };
+  }, [airmassSource, mapRef, webglKey]);
+
+  // 3. Play/Pause: l'animació del radar s'atura en passar al mapa de vent, a la temperatura a 6 dies o al satèl·lit de 24 h.
+  const radarBarOff = isWind || span !== 'radar';
   useEffect(() => {
     if (radarBarOff) {
       const t = setTimeout(() => { pausePlayback(); }, 0);
@@ -773,8 +914,9 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
           showPrecip={mapOverlays.precip}
           showLightning={mapOverlays.lightning}
           palette={radarPalette}
-          showAirmass={mapOverlays.airmass && !mapOverlays.airmassSurface}
-          airmassTime={airmassTime}
+          showAirmass={showAirmass}
+          airmassRestTime={restInView && airmassRest.shownSec !== null ? formatTime(airmassRest.shownSec) : null}
+          airmassTime={isHistory ? (satelliteHistory.shownSec !== null ? formatTime(satelliteHistory.shownSec) : null) : airmassTime}
           showSurfaceTemp={showSurfaceTemp}
           surfaceTempModel={surfaceTemp.label}
           surfaceTempTime={surfaceTemp.validSec !== null ? formatTime(surfaceTemp.validSec) : null}
@@ -811,8 +953,10 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
       </div>
 
       <MapLoadingNotice
-        layer={windLoading ? windColors : surfaceTempLoading ? 'temperature' : null}
-        detail={windLoading
+        layer={windLoading ? windColors : satelliteLoading ? 'satellite' : surfaceTempLoading ? 'temperature' : null}
+        detail={satelliteLoading
+          ? (satelliteAtSec !== null ? `${pastDayLabel(satelliteAtSec, nowSec, lang, t('today'), t('yesterday'), zone)} · ${formatTime(satelliteAtSec)}` : null)
+          : windLoading
           // El vent: l'hora que es llegeix (el model surt quan ja hi és); la temperatura: el model i l'hora que vindran.
           ? (windAtSec !== undefined ? `${forecastDayLabel(windAtSec, windOpenedAtSec, lang, t('today'), t('tomorrow'), zone)} · ${formatTime(windAtSec)}` : null)
           // A 6 dies, com el vent: el dia i l'hora.
@@ -848,7 +992,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
         cloudSatellite={cloudSatellite}
         baseLayers={BASE_LAYERS}
         view={view}
-        forecast={isForecast}
+        span={span}
       />
 
       {shownProjection !== null && <ProjectionBadge minutes={shownProjection} showsGrey={mapOverlays.precip} />}
@@ -872,9 +1016,10 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
         {isWind
           ? windIndex > 0 && <BackToNowButton onClick={() => seekWind(0)} />
           : isForecast ? tempIndex > 0 && <BackToNowButton onClick={() => seekTemp(0)} />
+          : isHistory ? satelliteIndex < satelliteLast && <BackToNowButton onClick={() => seekSatellite(satelliteLast)} />
           : nowIndex >= 0 && frameIndex !== nowIndex && <BackToNowButton onClick={() => seekFrame(nowIndex)} />}
         {isWind && <WindModeToggle mode={windColors} onChange={setWindColors} />}
-        {canForecast && <MapSpanToggle span={isForecast ? 'forecast' : 'radar'} onChange={changeSpan} />}
+        {(canForecast || canHistory) && <MapSpanToggle span={span} other={canForecast ? 'forecast' : 'history'} onChange={changeSpan} />}
       </div>
 
       {isWind && (
@@ -909,6 +1054,21 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
           placeTemps={placeTemps}
           atPlace={point.atPlace}
           shownTemp={mapTemp?.kind === 'temperature' ? mapTemp.celsius : null}
+        />
+      )}
+
+      {isHistory && (
+        <SatelliteTimeline
+          steps={satelliteSteps}
+          index={satelliteIndex}
+          onSeek={seekSatellite}
+          playing={satellitePlaying}
+          onTogglePlay={toggleSatellitePlay}
+          loading={!satelliteIsShown}
+          nowSec={nowSec}
+          zone={zone}
+          lat={point.lat}
+          lon={point.lon}
         />
       )}
 

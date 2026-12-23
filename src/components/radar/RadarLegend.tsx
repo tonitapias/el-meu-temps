@@ -73,6 +73,8 @@ interface RadarLegendProps {
   showAirmass?: boolean;
   /** Hora de la imatge d'Airmass que es veu (el mosaic global surt cada 3 h). */
   airmassTime?: string | null;
+  /** Hora del mosaic que l'envolta, si se'n veu cap part: pot ser unes hores més antic que la de Meteosat. */
+  airmassRestTime?: string | null;
   /** Masses d'aire en superfície (temperatura a 2 m) actives. */
   showSurfaceTemp?: boolean;
   /** Model i hora de la temperatura que es veu; null mentre carrega. */
@@ -132,7 +134,7 @@ function IsobarSample() {
 }
 
 export function RadarLegend({
-  showPrecip, showLightning, palette = 'nexrad', showAirmass = false, airmassTime = null,
+  showPrecip, showLightning, palette = 'nexrad', showAirmass = false, airmassTime = null, airmassRestTime = null,
   showSurfaceTemp = false, surfaceTempModel = null, surfaceTempTime = null, surfaceTempState = 'off', surfaceTempLoading = false,
   surfaceTempLevel = 'surface',
   showIsobars = false, isobarStep = 4, isobarTime = null, isobarState = 'off', isobarUpper = false,
@@ -212,6 +214,9 @@ export function RadarLegend({
             {t('legendAirmass', "Masses d'aire")}
             {airmassTime && <span className="text-slate-400">· {t('legendAirmassTime', { time: airmassTime, defaultValue: 'imatge de les {{time}}' })}</span>}
           </span>
+          {airmassRestTime && (
+            <span className="block pl-4 whitespace-nowrap text-slate-400">{t('legendAirmassRest', { time: airmassRestTime, defaultValue: 'Resta del món: {{time}}' })}</span>
+          )}
           <ul className="mt-1.5 space-y-1">
             {AIRMASS_LEGEND.map(({ key, gradient }) => (
               <li key={key} className="flex items-center gap-1.5 whitespace-nowrap">
