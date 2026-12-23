@@ -1,8 +1,25 @@
 # Registre de canvis
 
-Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.88.0...v3.89.0](https://github.com/tonitapias/meteoai/compare/v3.88.0...v3.89.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
+Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.89.0...v3.90.0](https://github.com/tonitapias/meteoai/compare/v3.89.0...v3.90.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
 
 Les seccions «Millores publicades entre la vX i la vY» recullen el que es va publicar sense canviar de versió. Les de la v3.26.0 i la v3.9.9, al final, són les notes de les primeres *releases*, tal com es van escriure.
+
+## 🌡️ Novetats de la v3.90.0: la temperatura i les isobares, a 6 dies
+
+- **Radar · 6 dies.** Amb la **Temperatura** de fons, el radar porta un selector nou a baix a la dreta. **Radar** és el de sempre; **6 dies** hi posa la barra de previsió, com la del vent, i ensenya la temperatura que farà d'aquí a uns sis dies: d'hora en hora els dos primers dies i després cada 3 hores.
+- **La temperatura del lloc, dia a dia.** Cada columna de la barra és la temperatura del centre del mapa a aquella hora, amb els colors del mapa: es veu d'un cop d'ull quin dia refresca i quin fa més calor. S'hi arrossega el dit o es reprodueix.
+- **Amb les isobares.** Van a l'hora de la barra, i també les isohipses. A 850 hPa hi ha les isotermes de la neu i la calor, i a 500 hPa, els embossaments d'aire fred: es veu cap on van una borrasca o una DANA.
+- **Sense barrejar ara i demà.** La pluja del radar, els llamps, l'ombra de la nit i els focs són d'ara mateix, i a 6 dies s'amaguen; el menú de capes ho diu («Només al radar»). En tornar al radar són com els tenies.
+- **Els mapes carreguen més de pressa.** Les dades de la temperatura, del vent i de les isobares es demanen en molts menys trossos: amb el mapa allunyat, una hora d'AROME HD passa de 5,4 segons a 1,1, amb els mateixos megabytes.
+- Als quatre idiomes.
+
+## 🛠️ Millores publicades entre la v3.89.0 i la v3.90.0
+
+- **Sense ratlles de quadrícula.** En allunyar i acostar el mapa, els núvols i la pluja ja no fan línies més clares entre els quadres.
+- **El vent i les isobares, sencers a Nova Zelanda i a Fiji.** A la línia de canvi de data s'aturaven en sec i mig mapa quedava buit.
+- **El jet, en aparells amb poca memòria.** En un televisor amb Android, passar del vent al jet podia tancar la pàgina. Amb 2 GB de memòria o menys, el mapa és ara pla i fa servir gairebé la meitat de memòria gràfica.
+- **Si la gràfica cau, només s'atura el mapa.** Abans, en ordinadors vells, podia sortir la pantalla «Torna a carregar» de tota l'app. Ara el mapa ho diu i es pot tornar a obrir.
+- **Les partícules del jet** ja no s'amunteguen al voltant del lloc quan s'hi passa des del vent.
 
 ## 🌧️ Novetats de la v3.89.0: la barra de temps nova, amb una hora de projecció de la pluja
 
