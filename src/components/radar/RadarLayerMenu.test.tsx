@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { changeLanguage } from '../../i18n';
 import { RadarLayerMenu, type RadarMenuView } from './RadarLayerMenu';
+import type { MapSpan } from './MapSpanToggle';
 import { getCloudSource, type BaseLayerConfig, type BaseLayerType, type CloudSource, type HdAgency, type Overlays } from '../../utils/radarPhysics';
 import { DEFAULT_OVERLAYS } from '../../utils/radarLayerPrefs';
 
@@ -17,7 +18,7 @@ const BASE_LAYERS: Record<BaseLayerType, BaseLayerConfig> = {
 
 // Estat com el de RadarMap: toggleOverlay inverteix una capa i setCloudSource escriu la imatge de fons.
 const state = {} as { overlays: Overlays; base: BaseLayerType };
-function Harness({ view, initial, cloudSatellite, forecast }: { view?: RadarMenuView; initial?: Partial<Overlays>; cloudSatellite?: HdAgency | null; forecast?: boolean }) {
+function Harness({ view, initial, cloudSatellite, span }: { view?: RadarMenuView; initial?: Partial<Overlays>; cloudSatellite?: HdAgency | null; span?: MapSpan }) {
   const [overlays, setOverlays] = useState<Overlays>({ ...DEFAULT_OVERLAYS, ...initial });
   const [base, setBase] = useState<BaseLayerType>('sat_optic');
   const [open, setOpen] = useState(true);
@@ -45,7 +46,7 @@ function Harness({ view, initial, cloudSatellite, forecast }: { view?: RadarMenu
       cloudSatellite={cloudSatellite}
       baseLayers={BASE_LAYERS}
       view={view}
-      forecast={forecast}
+      span={span}
     />
   );
 }
@@ -212,7 +213,7 @@ describe('RadarLayerMenu', () => {
   });
 
   it('amb la temperatura a 6 dies, les capes que són només del radar surten apagades i no es toquen', () => {
-    render(<Harness forecast initial={{ satIR: false, airmass: true, airmassSurface: true, precip: true, lightning: true, isobars: true }} />);
+    render(<Harness span="forecast" initial={{ satIR: false, airmass: true, airmassSurface: true, precip: true, lightning: true, isobars: true }} />);
     for (const name of ['Pluja', 'Llamps']) {
       const tile = screen.getByRole('button', { name });
       expect(tile).toBeDisabled();
@@ -225,5 +226,18 @@ describe('RadarLayerMenu', () => {
     // Les isobares i la temperatura, sí; són les dues que es compten.
     expect(screen.getByRole('button', { name: 'Isobares' })).toBeEnabled();
     expect(screen.getByRole('tab', { name: 'Meteo 2 actives' })).toBeTruthy();
+  });
+
+  it('amb les últimes 24 h del satèl·lit, la pluja i els llamps són «només a 2 h»; la nit i les isobares, no', () => {
+    render(<Harness span="history" initial={{ satIR: false, hdMeteosat: true, precip: true, lightning: true, isobars: true, night: true }} />);
+    for (const name of ['Pluja', 'Llamps']) {
+      const tile = screen.getByRole('button', { name });
+      expect(tile).toBeDisabled();
+      expect(tile).toHaveTextContent('Només a «2 h»');
+    }
+    expect(screen.getByRole('button', { name: 'Isobares' })).toBeEnabled();
+    expect(screen.getByRole('tab', { name: 'Meteo 2 actives' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /^Mapa/ }));
+    expect(screen.getByRole('button', { name: 'Nit' })).toBeEnabled();
   });
 });

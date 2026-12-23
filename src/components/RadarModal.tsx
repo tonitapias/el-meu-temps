@@ -7,6 +7,7 @@ import { X } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import RadarMap, { type RadarMapView } from './RadarMap';
 import { RadarViewTabs, RadarViewTitle } from './radar/RadarViewTabs';
+import type { MapSpan } from './radar/MapSpanToggle';
 import { useMinWidth } from './solar/useMinWidth';
 import { pushHistoryLevel, removeHistoryLevel } from '../hooks/useModalHistory';
 import { placeZone } from '../utils/placeClock';
@@ -38,8 +39,9 @@ export default function RadarModal({ lat, lon, initialView = 'radar', timezone, 
   }, []);
   // La projecció que hi ha al radar (0, cap): la capçalera ho diu.
   const [projectionMinutes, setProjectionMinutes] = useState(0);
-  // Al radar es mira la temperatura a 6 dies («Radar · 6 dies»): la capçalera no pot dir «En directe».
-  const [radarForecast, setRadarForecast] = useState(false);
+  // Quines hores es miren al radar: amb la temperatura a 6 dies o les últimes 24 h del satèl·lit, la capçalera no pot dir
+  // «En directe».
+  const [radarSpan, setRadarSpan] = useState<MapSpan>('radar');
   const panelId = useId();
   const tabIdPrefix = useId();
   const onCloseRef = useRef(onClose);
@@ -175,7 +177,9 @@ export default function RadarModal({ lat, lon, initialView = 'radar', timezone, 
     // Sense backdrop-blur (ni aquí ni a la capçalera ni als botons): al mòbil el panell opac el tapava del tot, i a partir
     // de 640 px el difuminat del tauler a pantalla completa es tornava a calcular a cada fotograma del mapa.
     // Al marge del PC el vel passa de /85 a /90 perquè el tauler de sota no es llegeixi nítid.
-    <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="radar-modal-title" className={`fixed inset-0 z-[100] flex flex-col sm:p-4 md:p-6 lg:p-8 bg-[#020308]/95 sm:bg-[#020308]/90 duration-300 select-none [transform:translateZ(0)] ${closing ? 'invisible' : ''}`}>
+    // Sense duration-*: a Tailwind, tot sol ja anima qualsevol canvi. En girar el mòbil animava els marges (sm:p-4), Mapbox es
+    // mesurava al principi i el mapa es quedava amb una franja buida a la dreta.
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="radar-modal-title" className={`fixed inset-0 z-[100] flex flex-col sm:p-4 md:p-6 lg:p-8 bg-[#020308]/95 sm:bg-[#020308]/90 select-none [transform:translateZ(0)] ${closing ? 'invisible' : ''}`}>
       
       {/* h-full (100 % de l'overlay) i no 100dvh: als motors sense dvh el full es col·lapsava a la
           capçalera i el mapa quedava a 0 px d'alçada. */}
@@ -194,10 +198,10 @@ export default function RadarModal({ lat, lon, initialView = 'radar', timezone, 
             <>
               {/* Títol del diàleg per al lector de pantalla (a la vista, el diu la pestanya triada). */}
               <h3 id="radar-modal-title" className="sr-only">{isRadar ? t('radarTitle') : t('windTitle')}</h3>
-              <RadarViewTabs view={activeView} onChange={changeView} panelId={panelId} idPrefix={tabIdPrefix} forecast={radarForecast} />
+              <RadarViewTabs view={activeView} onChange={changeView} panelId={panelId} idPrefix={tabIdPrefix} span={radarSpan} />
             </>
           ) : (
-            <RadarViewTitle view={activeView} projectionMinutes={projectionMinutes} forecast={radarForecast} id="radar-modal-title" />
+            <RadarViewTitle view={activeView} projectionMinutes={projectionMinutes} span={radarSpan} id="radar-modal-title" />
           )}
           <button
             type="button"
@@ -228,7 +232,7 @@ export default function RadarModal({ lat, lon, initialView = 'radar', timezone, 
                  showLayerMenu={showLayerMenu}
                  setShowLayerMenu={setShowLayerMenu}
                  onProjectionChange={setProjectionMinutes}
-                 onForecastChange={setRadarForecast}
+                 onSpanChange={setRadarSpan}
                  zone={zone}
                />
              )}

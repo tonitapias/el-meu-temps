@@ -1,6 +1,6 @@
 // src/components/radar/MapModeToggle.tsx
 // El selector que sura a sobre de la barra de temps, a la dreta: «Vent · Ratxes · Jet» al mapa de vent (WindModeToggle) i
-// «Radar · 6 dies» amb la temperatura (MapSpanToggle). El color, el del mapa: verd el vent, cian el radar.
+// «Radar · 6 dies» amb la temperatura o «2 h · 24 h» amb un satèl·lit (MapSpanToggle). El color, el del mapa: verd el vent, cian el radar.
 interface MapModeToggleProps<T extends string> {
   options: ReadonlyArray<{ value: T; label: string }>;
   value: T;

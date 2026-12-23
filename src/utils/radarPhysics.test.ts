@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 // @ts-expect-error — mòdul intern de mapbox-gl sense declaració de tipus per a aquesta ruta
 import { featureFilter } from 'mapbox-gl/dist/style-spec/index.es.js';
-import { computeAirmassSlot, airmassSourceForPoint, AirmassLatestSchema, HD_VARIANTS, computeMeteosatSlot, computeGibsSlot, computeLightningSlots, computeAmericasLightningSlots, GibsTimelineSchema, HdTimelineSchema, HD_BOUNDS, LightningLatestSchema, getNasaFiresWmsUrl, hdAgencyForPoint, getCloudSource, radarOpeningZoom, tempLevelOf, pressureTempMaxZoom, hasUpperTemperature, withCloudSatellite, globalCloudTilePath, isMeteosatOnlyView, COUNTRY_OUTLINE_FILTER } from './radarPhysics';
+import { airmassRestSlot, seesAirmassRest, computeAirmassSlot, airmassSourceForPoint, AirmassLatestSchema, HD_VARIANTS, computeMeteosatSlot, computeGibsSlot, computeLightningSlots, computeAmericasLightningSlots, GibsTimelineSchema, HdTimelineSchema, HD_BOUNDS, LightningLatestSchema, getNasaFiresWmsUrl, hdAgencyForPoint, getCloudSource, radarOpeningZoom, tempLevelOf, pressureTempMaxZoom, hasUpperTemperature, withCloudSatellite, globalCloudTilePath, isMeteosatOnlyView, COUNTRY_OUTLINE_FILTER } from './radarPhysics';
 
 // Franges de la capa HD: Meteosat amb hores pròpies (MTG cada 10 min, MSG de
 // reserva cada 15) i GOES/Himawari amb les franges de GIBS (cada 10 min).
@@ -356,6 +356,32 @@ describe('computeAirmassSlot', () => {
     expect(computeAirmassSlot(now, null, now, 'msg')).toEqual({ source: 'msg', variant: 'airmassMsg', slot: M - 1800 }); // 19:14 → 19:00
     expect(computeAirmassSlot(now, null, now, 'ring')).toEqual({ source: 'ring', variant: 'airmassRing', slot: R }); // 18:14 → 18:00
     expect(computeAirmassSlot(M - 3600, null, now, 'msg')).toEqual({ source: 'msg', variant: 'airmassMsg', slot: M - 3600 });
+  });
+});
+
+describe('airmassRestSlot', () => {
+  const R = Date.UTC(2026, 11, 23, 21, 0, 0) / 1000;
+  const M = R + 45 * 60;
+  const latest = (t: number, cadence: number) => ({ latest: t, cadence, source: 'caps' as const });
+  const timeline = { msg: latest(M, 900), ring: latest(R, 10800) };
+
+  it('el mosaic de la mateixa hora que la imatge de MSG, sense passar del més nou', () => {
+    expect(airmassRestSlot(M, timeline, 0, 'msg')).toBe(R);
+    expect(airmassRestSlot(R - 60, timeline, 0, 'msg')).toBe(R - 10800);
+    expect(airmassRestSlot(R + 4 * 3600, timeline, 0, 'msg')).toBe(R);
+  });
+
+  it('cap si la imatge principal ja és el mosaic, o si no n\'hi ha', () => {
+    expect(airmassRestSlot(M, timeline, 0, 'ring')).toBeNull();
+    expect(airmassRestSlot(M, { ...timeline, msg: null }, 0, 'msg')).toBeNull();
+    expect(airmassRestSlot(M, { ...timeline, ring: null }, 0, 'msg')).toBeNull();
+  });
+
+  it('es veu quan el mapa passa de 45° O o de 45° E', () => {
+    expect(seesAirmassRest([-10, 35, 15, 60])).toBe(false);
+    expect(seesAirmassRest([-60, 20, 40, 70])).toBe(true);
+    expect(seesAirmassRest([0, 20, 60, 70])).toBe(true);
+    expect(seesAirmassRest([170, 20, -170, 70])).toBe(true);
   });
 });
 

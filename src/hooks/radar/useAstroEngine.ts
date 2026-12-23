@@ -13,6 +13,8 @@ interface UseAstroEngineProps {
   activeBaseLayer: BaseLayerType;
   currentFrameTimestampRef: MutableRefObject<number | null>;
   styleReadyRef: MutableRefObject<boolean>;
+  /** De quina hora és l'ombra de la nit (segons): la de la imatge de satèl·lit de les 24 h; null, ara. */
+  nightAtSecRef: MutableRefObject<number | null>;
 }
 
 export function useAstroEngine({
@@ -21,7 +23,8 @@ export function useAstroEngine({
   lon,
   activeBaseLayer,
   currentFrameTimestampRef,
-  styleReadyRef
+  styleReadyRef,
+  nightAtSecRef
 }: UseAstroEngineProps) {
 
   const activeBaseLayerRef = useRef(activeBaseLayer);
@@ -99,29 +102,32 @@ export function useAstroEngine({
     }
   }, [lat, lon, mapRef, styleReadyRef]);
 
-  useEffect(() => {
-    const nightTimer = setInterval(() => {
-      if (!isMountedRef.current) return;
-      const map = mapRef.current;
-      if (map && styleReadyRef.current && map.getSource('night-source')) {
-        try {
-          const source = map.getSource('night-source') as GeoJSONSource;
-          // CORRECCIÓ (revisió Fase 3): mateix motiu que a useMapLifecycle.ts
-          // — Parameters<> extreu el tipus real del paràmetre de setData
-          // sense haver-lo d'anomenar, evitant la dependència del namespace
-          // ambient GeoJSON que no és resoluble en aquest projecte.
-          source.setData(computeNightFeatures(Date.now()) as unknown as Parameters<typeof source.setData>[0]);
-        } catch (e) {
-          console.warn("[Zero Risk] Actualització de nit silenciada", e);
-        }
+  const syncNight = useCallback(() => {
+    if (!isMountedRef.current) return;
+    const map = mapRef.current;
+    if (map && styleReadyRef.current && map.getSource('night-source')) {
+      try {
+        const source = map.getSource('night-source') as GeoJSONSource;
+        const at = nightAtSecRef.current === null ? Date.now() : nightAtSecRef.current * 1000;
+        // CORRECCIÓ (revisió Fase 3): mateix motiu que a useMapLifecycle.ts
+        // — Parameters<> extreu el tipus real del paràmetre de setData
+        // sense haver-lo d'anomenar, evitant la dependència del namespace
+        // ambient GeoJSON que no és resoluble en aquest projecte.
+        source.setData(computeNightFeatures(at) as unknown as Parameters<typeof source.setData>[0]);
+      } catch (e) {
+        console.warn("[Zero Risk] Actualització de nit silenciada", e);
       }
-    }, 60000);
+    }
+  }, [mapRef, styleReadyRef, nightAtSecRef]);
 
+  useEffect(() => {
+    const nightTimer = setInterval(syncNight, 60000);
     return () => clearInterval(nightTimer);
-  }, [mapRef, styleReadyRef]);
+  }, [syncNight]);
 
   return {
     syncAtmosphere,
-    syncLighting
+    syncLighting,
+    syncNight
   };
 }

@@ -11,5 +11,17 @@ export function forecastDayLabel(sec: number, nowSec: number, lang: Language, to
   const days = diffDays(localDateOf(nowSec * 1000, zone), date);
   if (days === 0) return today;
   if (days === 1) return tomorrow;
-  return new Date(`${date}T12:00:00Z`).toLocaleDateString(getSafeLocale(lang), { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
+  return weekdayLabel(date, lang);
 }
+
+/** El mateix cap enrere: avui, ahir o el dia de la setmana d'una imatge que ja ha passat. */
+export function pastDayLabel(sec: number, nowSec: number, lang: Language, today: string, yesterday: string, zone: ZoneCtx): string {
+  const date = localDateOf(sec * 1000, zone);
+  const days = diffDays(date, localDateOf(nowSec * 1000, zone));
+  if (days === 0) return today;
+  if (days === 1) return yesterday;
+  return weekdayLabel(date, lang);
+}
+
+const weekdayLabel = (date: string, lang: Language) =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString(getSafeLocale(lang), { weekday: 'short', day: 'numeric', timeZone: 'UTC' });

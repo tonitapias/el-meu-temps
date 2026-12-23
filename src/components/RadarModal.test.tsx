@@ -17,13 +17,14 @@ const mapMounts = vi.hoisted(() => ({ count: 0 }));
 vi.mock('./RadarMap', async () => {
   const { useEffect } = await import('react');
   return {
-    default: function FakeRadarMap({ view, showLayerMenu, setShowLayerMenu, onProjectionChange, onForecastChange, zone }: { zone?: { tz: string | null; fixedOffsetSec: number }; view: string; showLayerMenu: boolean; setShowLayerMenu: (show: boolean) => void; onProjectionChange: (minutes: number) => void; onForecastChange: (on: boolean) => void }) {
+    default: function FakeRadarMap({ view, showLayerMenu, setShowLayerMenu, onProjectionChange, onSpanChange, zone }: { zone?: { tz: string | null; fixedOffsetSec: number }; view: string; showLayerMenu: boolean; setShowLayerMenu: (show: boolean) => void; onProjectionChange: (minutes: number) => void; onSpanChange: (span: string) => void }) {
       useEffect(() => { mapMounts.count++; }, []);
       return (
         <div data-testid="radar-map" data-view={view} data-zone={zone && `${zone.tz} ${zone.fixedOffsetSec}`}>
           <button onClick={() => setShowLayerMenu(!showLayerMenu)}>{showLayerMenu ? 'Tanca les capes' : 'Obre les capes'}</button>
           {[60, 50, 0].map((m) => <button key={m} onClick={() => onProjectionChange(m)}>{`projecció ${m}`}</button>)}
-          <button onClick={() => onForecastChange(true)}>temperatura a 6 dies</button>
+          <button onClick={() => onSpanChange('forecast')}>temperatura a 6 dies</button>
+          <button onClick={() => onSpanChange('history')}>satèl·lit de 24 h</button>
         </div>
       );
     }
@@ -58,6 +59,12 @@ describe('RadarModal: obrir i tancar sense bloquejar el frame', () => {
 
     await nextPaint();
     expect(screen.getByTestId('radar-map')).toBeInTheDocument();
+  });
+
+  // jsdom no calcula mides: es comprova que res no animi els marges del diàleg, que és el que deixava la franja.
+  it('els marges del diàleg no s’animen: en girar el mòbil, Mapbox mesura la caixa del mapa ja definitiva', () => {
+    render(<RadarModal lat={41.39} lon={2.17} onClose={() => {}} />);
+    expect(screen.getByRole('dialog').className).not.toMatch(/(^|[\s:])(duration|transition)(-|\s|$)/);
   });
 
   it('amb «enrere», el modal s’amaga de seguida i onClose arriba després del pintat', async () => {
@@ -173,6 +180,13 @@ describe('RadarModal: obrir i tancar sense bloquejar el frame', () => {
       await nextPaint();
       fireEvent.click(screen.getByText('temperatura a 6 dies'));
       expect(screen.getByRole('dialog')).toHaveAccessibleName(`${CA.btnRadar} ${CA.radarTitleSubForecast}`);
+    });
+
+    it('amb les últimes 24 h del satèl·lit, també', async () => {
+      render(<RadarModal lat={41.39} lon={2.17} onClose={() => {}} />);
+      await nextPaint();
+      fireEvent.click(screen.getByText('satèl·lit de 24 h'));
+      expect(screen.getByRole('dialog')).toHaveAccessibleName(`${CA.btnRadar} ${CA.radarTitleSubHistory}`);
     });
 
     it('el botó Vent l\'obre directament en mode vent, amb el mateix mapa', async () => {
