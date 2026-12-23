@@ -61,6 +61,12 @@ describe('RadarModal: obrir i tancar sense bloquejar el frame', () => {
     expect(screen.getByTestId('radar-map')).toBeInTheDocument();
   });
 
+  // jsdom no calcula mides: es comprova que res no animi els marges del diàleg, que és el que deixava la franja.
+  it('els marges del diàleg no s’animen: en girar el mòbil, Mapbox mesura la caixa del mapa ja definitiva', () => {
+    render(<RadarModal lat={41.39} lon={2.17} onClose={() => {}} />);
+    expect(screen.getByRole('dialog').className).not.toMatch(/(^|[\s:])(duration|transition)(-|\s|$)/);
+  });
+
   it('amb «enrere», el modal s’amaga de seguida i onClose arriba després del pintat', async () => {
     const onClose = vi.fn();
     render(<RadarModal lat={41.39} lon={2.17} onClose={onClose} />);

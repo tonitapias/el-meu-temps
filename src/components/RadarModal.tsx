@@ -177,7 +177,9 @@ export default function RadarModal({ lat, lon, initialView = 'radar', timezone, 
     // Sense backdrop-blur (ni aquí ni a la capçalera ni als botons): al mòbil el panell opac el tapava del tot, i a partir
     // de 640 px el difuminat del tauler a pantalla completa es tornava a calcular a cada fotograma del mapa.
     // Al marge del PC el vel passa de /85 a /90 perquè el tauler de sota no es llegeixi nítid.
-    <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="radar-modal-title" className={`fixed inset-0 z-[100] flex flex-col sm:p-4 md:p-6 lg:p-8 bg-[#020308]/95 sm:bg-[#020308]/90 duration-300 select-none [transform:translateZ(0)] ${closing ? 'invisible' : ''}`}>
+    // Sense duration-*: a Tailwind, tot sol ja anima qualsevol canvi. En girar el mòbil animava els marges (sm:p-4), Mapbox es
+    // mesurava al principi i el mapa es quedava amb una franja buida a la dreta.
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="radar-modal-title" className={`fixed inset-0 z-[100] flex flex-col sm:p-4 md:p-6 lg:p-8 bg-[#020308]/95 sm:bg-[#020308]/90 select-none [transform:translateZ(0)] ${closing ? 'invisible' : ''}`}>
       
       {/* h-full (100 % de l'overlay) i no 100dvh: als motors sense dvh el full es col·lapsava a la
           capçalera i el mapa quedava a 0 px d'alçada. */}
