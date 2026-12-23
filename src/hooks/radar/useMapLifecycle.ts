@@ -33,6 +33,7 @@ import { getSatProxyBase, onSatProxyBaseChange, recheckSatProxy, satProxyBase } 
 import { retargetTileSources, tileSourceUsesBase } from '../../utils/tileSourceRetarget';
 import { createNasaTrueColorSource, NASA_TRUECOLOR_SOURCE_ID } from '../../utils/nasaTrueColorSource';
 import { settleLightMap } from '../../utils/lightMap';
+import { fixTileSeams } from '../../utils/tileSeams';
 
 // --- CIRURGIA: FORAT NEGRE PER A CANCEL·LACIÓ DE XARXA ---
 const TRANSPARENT_PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
@@ -211,6 +212,7 @@ export function useMapLifecycle({
       return;
     }
     mapRef.current = map;
+    fixTileSeams(map);
 
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-left');
 
