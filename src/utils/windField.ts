@@ -11,7 +11,7 @@ import type { Overlays } from './radarPhysics';
 export interface GridGeometry {
   nx: number;
   ny: number;
-  /** Centre de la cel·la (0, 0), la del sud-oest. */
+  /** Centre de la cel·la (0, 0), la del sud-oest. Una zona que creua els 180° continua comptant: de 161 a 209, p. ex. */
   lon0: number;
   lat0: number;
   dx: number;
@@ -228,13 +228,16 @@ export function componentsFromSpeedDir(speed: ArrayLike<number>, fromDeg: ArrayL
 /** Longitud dins de [-180, 180): el mapa en dona de més enllà quan es dona la volta al món. */
 export const wrapLon = (lon: number): number => ((((lon + 180) % 360) + 360) % 360) - 180;
 
+/** Columna (amb decimals) d'una longitud, comptant cap a l'est des de la primera: val per a graelles que creuen els 180°. */
+const columnOf = (g: GridGeometry, lon: number): number => ((((lon - g.lon0) % 360) + 360) % 360) / g.dx;
+
 /**
  * Vent (m/s) en un punt, interpolat entre les quatre cel·les del voltant. Escriu u i v a `out` i torna false fora de
  * la graella o si alguna de les quatre no té dada.
  */
 export function sampleWind(g: WindGrid, lon: number, lat: number, out: Float32Array | number[]): boolean {
   if (g.nx < 2 || g.ny < 2) return false;
-  const fx = (wrapLon(lon) - g.lon0) / g.dx;
+  const fx = columnOf(g, lon);
   const fy = (lat - g.lat0) / g.dy;
   if (!(fx >= 0 && fy >= 0 && fx <= g.nx - 1 && fy <= g.ny - 1)) return false;
   const i = Math.min(Math.floor(fx), g.nx - 2);
@@ -257,7 +260,7 @@ export function sampleWind(g: WindGrid, lon: number, lat: number, out: Float32Ar
 /** Velocitat (m/s) en un punt, interpolada entre les quatre cel·les del voltant; NaN fora de la graella o sense dada. */
 export function sampleSpeed(g: SpeedGrid, lon: number, lat: number): number {
   if (g.nx < 2 || g.ny < 2) return NaN;
-  const fx = (wrapLon(lon) - g.lon0) / g.dx;
+  const fx = columnOf(g, lon);
   const fy = (lat - g.lat0) / g.dy;
   if (!(fx >= 0 && fy >= 0 && fx <= g.nx - 1 && fy <= g.ny - 1)) return NaN;
   const i = Math.min(Math.floor(fx), g.nx - 2);
@@ -397,7 +400,9 @@ export function renderWindTile(g: WindGrid | SpeedGrid, z: number, x: number, y:
   const east = tileLon(x + 1, z);
   const north = tileLat(y, z);
   const south = tileLat(y + 1, z);
-  if (east < gw || west > ge || north < gs || south > gn) return null;
+  // La graella pot passar dels 180°: la rajola també la pot tocar una volta més enllà o més ençà.
+  const touches = [-360, 0, 360].some((turn) => east + turn >= gw && west + turn <= ge);
+  if (!touches || north < gs || south > gn) return null;
   const table = windLut(palette);
   const maxKmh = PALETTES[palette].max;
   const data = new Uint8ClampedArray(size * size * 4);

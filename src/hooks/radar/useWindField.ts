@@ -42,12 +42,12 @@ import {
   type WindTier
 } from '../../utils/windField';
 import { loadSpatialLatest } from './spatialLatest';
+import { readRegularZone, type RegularGrid } from './regularZone';
 import { WindParticles } from './windParticles';
 import { sampleShownWind, type MapProbeSample } from '../../utils/mapProbe';
 
 type OmLib = typeof import('./openMeteoLayerLib');
 type OmReader = ReturnType<OmLib['getProtocolInstance']>['omFileReader'];
-interface RegularGrid { type: 'regular'; nx: number; ny: number; latMin: number; lonMin: number; dx: number; dy: number }
 interface Lib { om: OmLib; reader: OmReader }
 
 const WIND_VAR = 'wind_u_component_10m';
@@ -185,22 +185,16 @@ const shownFor = (lib: Lib, cover: Cover, mode: WindColorMode, atSec: number): P
 async function readGrid(lib: Lib, variable: Field['variable'], domain: string, url: string, bounds: Bounds): Promise<AnyGrid> {
   const grid = regularGridOf(lib.om, domain);
   if (!grid) throw new Error(`${domain}: graella desconeguda`);
-  const ranges = lib.om.getRanges(grid as unknown as Parameters<OmLib['getRanges']>[0], bounds);
-  const [rows, cols] = ranges;
   const t0 = performance.now();
   // Vent: una sola lectura. En demanar una component, la biblioteca llegeix les dues i torna la velocitat (m/s) i la
   // direcció d'on ve el vent (graus); d'aquí es refan u i v. Ratxes: només la velocitat.
-  const { values, directions } = await lib.reader.readVariable(url, variable, ranges);
-  const nx = cols.end - cols.start;
-  const ny = rows.end - rows.start;
-  if (!values || (variable !== GUST_VAR && !directions)) throw new Error('sense valors');
-  if (values.length !== nx * ny || (directions && directions.length !== nx * ny)) throw new Error(`mida inesperada: ${values.length} ≠ ${nx}×${ny}`);
+  const { values, directions, ...geometry } = await readRegularZone(lib.om, lib.reader, grid, url, variable, bounds);
+  if (variable !== GUST_VAR && !directions) throw new Error('sense valors');
   // Què s'ha llegit i quant ha trigat (només en desenvolupament).
   if (import.meta.env.DEV) {
     const w = window as unknown as { __meteoaiWindReads?: unknown[] };
-    (w.__meteoaiWindReads ??= []).push({ variable, domain, url: url.slice(url.lastIndexOf('/') + 1), nx, ny, ms: Math.round(performance.now() - t0) });
+    (w.__meteoaiWindReads ??= []).push({ variable, domain, url: url.slice(url.lastIndexOf('/') + 1), nx: geometry.nx, ny: geometry.ny, ms: Math.round(performance.now() - t0) });
   }
-  const geometry = { nx, ny, lon0: grid.lonMin + cols.start * grid.dx, lat0: grid.latMin + rows.start * grid.dy, dx: grid.dx, dy: grid.dy };
   if (variable === GUST_VAR) return { ...geometry, speed: Float32Array.from(values) };
   return { ...geometry, ...componentsFromSpeedDir(values, directions as ArrayLike<number>) };
 }
@@ -475,6 +469,9 @@ export function useWindTimeline(enabled: boolean, nowSec: number): number[] {
 function addColorLayer(map: Map, grid: AnyGrid, live: string[], maxzoom: number, palette: WindPalette) {
   const id = `${LAYER_PREFIX}${++layerSeq}`;
   const [w, s, e, n] = gridBounds(grid);
+  // Mapbox només entén límits de dins de ±180. Si la graella en surt, tota la volta: a les rajoles que no la toquen,
+  // renderWindTile no hi pinta res.
+  const [west, east] = w < -180 || e > 180 ? [-180, 180] : [w, e];
   try {
     map.addSource(id, {
       type: 'custom',
@@ -483,7 +480,7 @@ function addColorLayer(map: Map, grid: AnyGrid, live: string[], maxzoom: number,
       tileSize: 512,
       minzoom: 0,
       maxzoom,
-      bounds: [Math.max(-180, w), Math.max(-85, s), Math.min(180, e), Math.min(85, n)],
+      bounds: [west, Math.max(-85, s), east, Math.min(85, n)],
       loadTile: async ({ z, x, y }: { z: number; x: number; y: number }) => renderWindTile(grid, z, x, y, TILE_PX, palette)
     } as unknown as Parameters<Map['addSource']>[1]);
     map.addLayer({

@@ -12,7 +12,7 @@
 // 3. Mentre el mapa es mou, no hi ha partícules (el camp ja no val); tornen en parar-se.
 // S'atura del tot amb la pestanya del navegador amagada, el mapa de vent tancat o «reduir el moviment» al sistema.
 import type { Map } from 'mapbox-gl';
-import { fieldCellFor, particleCountFor, particleScreenSpeed, sampleWind, wrapLon, type WindGrid } from '../../utils/windField';
+import { fieldCellFor, particleCountFor, particleScreenSpeed, sampleWind, type WindGrid } from '../../utils/windField';
 import { isLightMap } from '../../utils/lightMap';
 
 const FPS = 30;
@@ -208,7 +208,7 @@ export class WindParticles {
       for (let c = 0; c < cols; c++) {
         const k = r * cols + c;
         if (!ok[k]) continue;
-        if (!sampleWind(grid, wrapLon(lon[k]), lat[k], uv)) {
+        if (!sampleWind(grid, lon[k], lat[k], uv)) {
           ok[k] = 0;
           continue;
         }

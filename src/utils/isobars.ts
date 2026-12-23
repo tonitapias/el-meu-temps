@@ -617,28 +617,37 @@ const SMOOTH_PAD_DEG = 2;
 // Després d'acostar-s'hi dos zooms (zona 16 vegades més petita), es torna a llegir i a traçar més fi.
 const SHRINK_FACTOR = 16;
 
-const clampLon = (v: number) => Math.max(-180, Math.min(180, v));
-
-/** Zona coberta per a una vista: amb marge, dins del món (l'antimeridià talla). */
+/**
+ * Zona coberta per a una vista: amb marge. A la línia de canvi de data no es talla: continua comptant més enllà de
+ * ±180, com els límits que dona el mapa (Fiji, de 175 a 185), i la lectura cus les dues bandes (readRegularZone). Si
+ * amb els marges ja fa gairebé la volta, el món sencer.
+ */
 export const coverBoundsFor = ([w, s, e, n]: Bounds): Bounds => {
-  if (e - w >= 360) return [-180, Math.max(-85, s - (n - s) * COVER_MARGIN), 180, Math.min(85, n + (n - s) * COVER_MARGIN)];
   const mx = (e - w) * COVER_MARGIN;
   const my = (n - s) * COVER_MARGIN;
-  return [clampLon(w - mx), Math.max(-85, s - my), clampLon(e + mx), Math.min(85, n + my)];
+  const south = Math.max(-85, s - my);
+  const north = Math.min(85, n + my);
+  if (e - w + 2 * (mx + SMOOTH_PAD_DEG) >= 360) return [-180, south, 180, north];
+  return [w - mx, south, e + mx, north];
 };
 
-/** Zona que es llegeix: la coberta més el marge del suavitzat. */
-export const readBoundsFor = ([w, s, e, n]: Bounds): Bounds =>
-  [clampLon(w - SMOOTH_PAD_DEG), Math.max(-90, s - SMOOTH_PAD_DEG), clampLon(e + SMOOTH_PAD_DEG), Math.min(90, n + SMOOTH_PAD_DEG)];
+/** Zona que es llegeix: la coberta més el marge del suavitzat (amb el món sencer, als costats no n'hi cap). */
+export const readBoundsFor = ([w, s, e, n]: Bounds): Bounds => {
+  const pad = e - w >= 360 ? 0 : SMOOTH_PAD_DEG;
+  return [w - pad, Math.max(-90, s - SMOOTH_PAD_DEG), e + pad, Math.min(90, n + SMOOTH_PAD_DEG)];
+};
 
-const areaOf = ([w, s, e, n]: Bounds) => Math.max(0, e - w) * Math.max(0, n - s);
+const areaOf = ([w, s, e, n]: Bounds) => Math.min(360, Math.max(0, e - w)) * Math.max(0, n - s);
+
+/** La vista cap dins la zona d'oest a est? També si el mapa ha passat els 180° i ara compta des de l'altre costat. */
+const lonInside = (cover: Bounds, view: Bounds): boolean =>
+  cover[2] - cover[0] >= 360 || [-360, 0, 360].some((turn) => view[0] + turn >= cover[0] && view[2] + turn <= cover[2]);
 
 /** Cal llegir una zona nova? Si la vista en surt, o si ens hi hem acostat tant que la zona és massa gran. */
 export const needsNewCover = (cover: Bounds | null, view: Bounds): boolean => {
   if (!cover) return true;
-  const v: Bounds = [clampLon(view[0]), view[1], clampLon(view[2]), view[3]];
-  const inside = v[0] >= cover[0] && v[1] >= cover[1] && v[2] <= cover[2] && v[3] <= cover[3];
-  return !inside || areaOf(v) * SHRINK_FACTOR < areaOf(cover);
+  const inside = lonInside(cover, view) && view[1] >= cover[1] && view[3] <= cover[3];
+  return !inside || areaOf(view) * SHRINK_FACTOR < areaOf(cover);
 };
 
 // --- Colors segons el fons ---

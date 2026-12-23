@@ -55,6 +55,17 @@ describe('sampleWind', () => {
     expect(wrapLon(360.5)).toBeCloseTo(0.5, 6);
     expect(sampleWind(g, 360.5, 40.5, new Float32Array(2))).toBe(true);
   });
+
+  it('en una graella que creua els 180° (de 179 a 181), llegeix els dos costats', () => {
+    const g: WindGrid = { ...grid([0, 2, 4, 0, 2, 4], [0, 0, 0, 0, 0, 0], 3, 2), lon0: 179 };
+    const out = new Float32Array(2);
+    for (const [lon, u] of [[179.5, 1], [180, 2], [-180, 2], [-179.5, 3], [180.5, 3]]) {
+      expect(sampleWind(g, lon, 40.5, out)).toBe(true);
+      expect(out[0]).toBeCloseTo(u, 5);
+    }
+    expect(sampleWind(g, 178.9, 40.5, out)).toBe(false);
+    expect(sampleWind(g, -178.9, 40.5, out)).toBe(false);
+  });
 });
 
 describe('colors i partícules', () => {
@@ -310,5 +321,29 @@ describe('corrent en jet: la seva paleta, de 100 km/h en amunt', () => {
     expect(paletteForMode('jet')).toBe('jet');
     expect(paletteForMode('wind')).toBe('wind');
     expect(paletteForMode('gusts')).toBe('wind');
+  });
+});
+
+describe('rajoles a la línia de canvi de data', () => {
+  // jsdom no té ImageData.
+  class FakeImageData { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} }
+  // Una graella de 160° a 200° (zoom 3: cada rajola fa 45°).
+  const crossing: SpeedGrid = { nx: 5, ny: 5, lon0: 160, lat0: 0, dx: 10, dy: 10, speed: new Float32Array(25).fill(10) };
+  const painted = (image: ImageData | null, column: number) => image!.data[(4 * image!.width + column) * 4 + 3] === 255;
+
+  it('pinta les dues rajoles que es toquen als 180°, i cap de les altres', () => {
+    vi.stubGlobal('ImageData', FakeImageData);
+    try {
+      const west = renderWindTile(crossing, 3, 7, 3, 8); // de 135° a 180°
+      const east = renderWindTile(crossing, 3, 0, 3, 8); // de -180° a -135°
+      // Fins a la línia mateixa, per totes dues bandes; més enllà de la graella, transparent.
+      expect([painted(west, 7), painted(west, 0)]).toEqual([true, false]);
+      expect([painted(east, 0), painted(east, 7)]).toEqual([true, false]);
+      for (const x of [1, 2, 3, 4, 5, 6]) expect(renderWindTile(crossing, 3, x, 3, 8)).toBeNull();
+      // La mateixa zona comptada des de l'altre costat (de -200° a -160°).
+      expect(renderWindTile({ ...crossing, lon0: -200 }, 3, 7, 3, 8)).toEqual(west);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -342,10 +342,23 @@ describe('zona de lectura', () => {
     expect(coverBoundsFor([0, 40, 10, 50])).toEqual([-3, 37, 13, 53]);
     expect(readBoundsFor([-3, 37, 13, 53])).toEqual([-5, 35, 15, 55]);
   });
-  it("no surt del món: l'antimeridià i els pols tallen", () => {
-    expect(coverBoundsFor([170, 80, 200, 89])).toEqual([161, 77.3, 180, 85]);
-    expect(coverBoundsFor([-400, -60, 300, 70])[0]).toBe(-180);
+  it('els pols tallen, i la línia de canvi de data no: la zona continua més enllà dels 180°', () => {
+    expect(coverBoundsFor([170, 80, 200, 89])).toEqual([161, 77.3, 209, 85]);
+    expect(readBoundsFor([161, 77.3, 209, 85])).toEqual([159, 75.3, 211, 87]);
+    expect(coverBoundsFor([-190, 0, -170, 10])).toEqual([-196, -3, -164, 13]);
+  });
+  it('mai més d’una volta: si amb els marges ja hi arriba, el món sencer', () => {
+    expect(coverBoundsFor([-400, -60, 300, 70])).toEqual([-180, -85, 180, 85]);
+    expect(coverBoundsFor([-60, 0, 170, 10])).toEqual([-180, -3, 180, 13]);
     expect(readBoundsFor([-180, -85, 180, 85])).toEqual([-180, -87, 180, 87]);
+  });
+  it('en passar els 180° el mapa compta des de l’altre costat, i no cal tornar a llegir', () => {
+    const cover = coverBoundsFor([170, -20, 188, -10]);
+    expect(needsNewCover(cover, [172, -20, 190, -10])).toBe(false);
+    expect(needsNewCover(cover, [-188, -20, -170, -10])).toBe(false);
+    expect(needsNewCover(cover, [-178, -20, -160, -10])).toBe(true);
+    // Amb el món sencer llegit, qualsevol longitud hi és.
+    expect(needsNewCover([-180, -85, 180, 85], [100, -60, 250, 60])).toBe(false);
   });
   it('es torna a llegir si la vista en surt o si ens hi hem acostat dos zooms', () => {
     const cover = coverBoundsFor([0, 40, 10, 50]);
