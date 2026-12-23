@@ -18,6 +18,8 @@ interface RadarViewTabsProps {
   panelId: string;
   /** Prefix dels ids de les pestanyes (la zona del mapa s'hi refereix amb aria-labelledby). */
   idPrefix: string;
+  /** Al radar es veu la temperatura a 6 dies, no el que passa ara. */
+  forecast?: boolean;
 }
 
 // La segona línia (de quan és) pot ocupar dues files als mòbils de 320 px: millor que tallada.
@@ -52,11 +54,11 @@ function WindThumb({ className = 'w-9 h-9' }: { className?: string }) {
   );
 }
 
-export function RadarViewTabs({ view, onChange, panelId, idPrefix }: RadarViewTabsProps) {
+export function RadarViewTabs({ view, onChange, panelId, idPrefix, forecast = false }: RadarViewTabsProps) {
   const { t } = useTranslation();
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const tabs = [
-    { key: 'radar' as const, label: t('btnRadar'), sub: t('radarTabSub', 'En directe'), Thumb: RadarThumb },
+    { key: 'radar' as const, label: t('btnRadar'), sub: forecast ? t('windTabSub', 'Previsió 6 dies') : t('radarTabSub', 'En directe'), Thumb: RadarThumb },
     { key: 'wind' as const, label: t('btnWind'), sub: t('windTabSub', 'Previsió 6 dies'), Thumb: WindThumb }
   ];
 
@@ -112,12 +114,13 @@ export function RadarViewTabs({ view, onChange, panelId, idPrefix }: RadarViewTa
 
 /** El nom del mapa obert, quan no hi ha pestanyes: la miniatura, «Radar» o «Vent» i de quan és. És el títol del diàleg
  *  (aria-labelledby del modal apunta a l'id). Sense vora ni fons, perquè no sembli un botó. */
-export function RadarViewTitle({ view, id, projectionMinutes = 0 }: { view: RadarMapView; id: string; projectionMinutes?: number }) {
+export function RadarViewTitle({ view, id, projectionMinutes = 0, forecast = false }: { view: RadarMapView; id: string; projectionMinutes?: number; forecast?: boolean }) {
   const { t } = useTranslation();
   // RainViewer no en té, i de vegades LibreWXR només en dona 50 min.
-  const radarSub = projectionMinutes > 0
-    ? t('radarTitleSubProjection', { span: projectionMinutes === 60 ? '1 h' : `${projectionMinutes} min` })
-    : t('radarTabSub', 'En directe');
+  const radarSub = forecast ? t('radarTitleSubForecast', 'Temperatura, previsió 6 dies')
+    : projectionMinutes > 0
+      ? t('radarTitleSubProjection', { span: projectionMinutes === 60 ? '1 h' : `${projectionMinutes} min` })
+      : t('radarTabSub', 'En directe');
   const wind = view === 'wind';
   const Thumb = wind ? WindThumb : RadarThumb;
   return (

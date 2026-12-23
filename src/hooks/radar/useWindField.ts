@@ -28,13 +28,11 @@ import {
   JET_PARTICLE_SPEED_SCALE,
   componentsFromSpeedDir,
   gridBounds,
-  lastThreeHourlySec,
   paletteForMode,
   pickWindTierIndex,
   windTierZoom,
   renderWindTile,
   resolveTierForTime,
-  windTimelineSteps,
   type SpeedGrid,
   type WindColorMode,
   type WindGrid,
@@ -44,6 +42,7 @@ import {
 import { loadSpatialLatest } from './spatialLatest';
 import { readRegularZone, type RegularGrid } from './regularZone';
 import { WindParticles } from './windParticles';
+import type { ModelChain } from './usePlaceSeries';
 import { sampleShownWind, type MapProbeSample } from '../../utils/mapProbe';
 
 type OmLib = typeof import('./openMeteoLayerLib');
@@ -199,8 +198,6 @@ async function readGrid(lib: Lib, variable: Field['variable'], domain: string, u
   return { ...geometry, ...componentsFromSpeedDir(values, directions as ArrayLike<number>) };
 }
 
-export interface WindChain { domains: string[]; from: string }
-
 export interface WindFieldStatus {
   state: 'off' | 'loading' | 'ready' | 'error';
   label: string | null;
@@ -208,7 +205,7 @@ export interface WindFieldStatus {
   /** L'hora demanada (atSec) quan ja es veu; null mentre es llegeix. */
   readyAtSec: number | null;
   /** Models dels colors, del més fi al global, i el que hi toca amb aquest zoom; null fins que se sap. Per a la barra. */
-  chain: WindChain | null;
+  chain: ModelChain | null;
   /** Vent (o ratxa, amb els colors de ratxes) en un punt, de les graelles que es veuen. Vegeu MapProbeSample. */
   sampleAt: (lat: number, lon: number) => Promise<MapProbeSample>;
 }
@@ -282,7 +279,7 @@ export function useWindField({ mapRef, styleReadyRef, webglKey, enabled, lat, lo
   const sampleAt = useCallback(async (pLat: number, pLon: number): Promise<MapProbeSample> =>
     (shownGridsRef.current ? sampleShownWind(shownGridsRef.current, pLat, pLon) : undefined), []);
 
-  const chain = useMemo<WindChain | null>(() => {
+  const chain = useMemo<ModelChain | null>(() => {
     const field = cover?.[mode];
     return field ? { domains: field.tiers.map((tier) => tier.domain), from: field.tiers[field.from].domain } : null;
   }, [cover, mode]);
@@ -442,27 +439,6 @@ export function useWindField({ mapRef, styleReadyRef, webglKey, enabled, lat, lo
 }
 
 const OFF_STATUS: Omit<WindFieldStatus, 'sampleAt'> = { state: 'off', label: null, validSec: null, readyAtSec: null, chain: null };
-
-
-/**
- * Passos de la barra de previsió del mapa de vent: d'ara fins a l'última hora de l'ECMWF de 3 en 3 h (windTimelineSteps). Fins que
- * se sap, o si no es pot saber, només l'hora d'ara.
- */
-export function useWindTimeline(enabled: boolean, nowSec: number): number[] {
-  const [lastValidSec, setLastValidSec] = useState<number | null>(null);
-  useEffect(() => {
-    if (!enabled) return;
-    let cancelled = false;
-    loadSpatialLatest(GLOBAL.domain)
-      .then((meta) => {
-        const last = lastThreeHourlySec(meta.valid_times);
-        if (!cancelled && last !== null) setLastValidSec(last);
-      })
-      .catch((e) => console.warn("[Vent] No s'han pogut saber les hores:", e));
-    return () => { cancelled = true; };
-  }, [enabled]);
-  return useMemo(() => windTimelineSteps(nowSec, lastValidSec ?? nowSec), [nowSec, lastValidSec]);
-}
 
 // --- Camp de colors: una font de rajoles pròpia per graella. La nova es posa a sobre de l'anterior, que es treu
 // quan la nova ja és dibuixada: on encara no hi ha rajola nova es veu la vella, i el mapa no es queda en blanc. ---

@@ -17,7 +17,7 @@ const BASE_LAYERS: Record<BaseLayerType, BaseLayerConfig> = {
 
 // Estat com el de RadarMap: toggleOverlay inverteix una capa i setCloudSource escriu la imatge de fons.
 const state = {} as { overlays: Overlays; base: BaseLayerType };
-function Harness({ view, initial, cloudSatellite }: { view?: RadarMenuView; initial?: Partial<Overlays>; cloudSatellite?: HdAgency | null }) {
+function Harness({ view, initial, cloudSatellite, forecast }: { view?: RadarMenuView; initial?: Partial<Overlays>; cloudSatellite?: HdAgency | null; forecast?: boolean }) {
   const [overlays, setOverlays] = useState<Overlays>({ ...DEFAULT_OVERLAYS, ...initial });
   const [base, setBase] = useState<BaseLayerType>('sat_optic');
   const [open, setOpen] = useState(true);
@@ -45,6 +45,7 @@ function Harness({ view, initial, cloudSatellite }: { view?: RadarMenuView; init
       cloudSatellite={cloudSatellite}
       baseLayers={BASE_LAYERS}
       view={view}
+      forecast={forecast}
     />
   );
 }
@@ -208,5 +209,21 @@ describe('RadarLayerMenu', () => {
     fireEvent.click(radio('Relleu'));
     expect(state.base).toBe('relief');
     expect(checked('Relleu')).toBe(true);
+  });
+
+  it('amb la temperatura a 6 dies, les capes que són només del radar surten apagades i no es toquen', () => {
+    render(<Harness forecast initial={{ satIR: false, airmass: true, airmassSurface: true, precip: true, lightning: true, isobars: true }} />);
+    for (const name of ['Pluja', 'Llamps']) {
+      const tile = screen.getByRole('button', { name });
+      expect(tile).toBeDisabled();
+      expect(tile).toHaveAttribute('aria-pressed', 'false');
+      expect(tile).toHaveTextContent('Només al radar');
+      fireEvent.click(tile);
+    }
+    // El que tenia triat l'usuari es queda igual: en tornar al radar, la pluja hi és.
+    expect(state.overlays).toMatchObject({ precip: true, lightning: true });
+    // Les isobares i la temperatura, sí; són les dues que es compten.
+    expect(screen.getByRole('button', { name: 'Isobares' })).toBeEnabled();
+    expect(screen.getByRole('tab', { name: 'Meteo 2 actives' })).toBeTruthy();
   });
 });

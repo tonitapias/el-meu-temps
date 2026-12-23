@@ -1,5 +1,6 @@
 // src/components/radar/MapTimeBar.tsx
-// La barra de temps del radar (RadarPlaybackControls) i del mapa de vent (WindTimeline): la mateixa forma per a tots dos.
+// La barra de temps del radar (RadarPlaybackControls), del mapa de vent (WindTimeline) i de la temperatura a 6 dies
+// (TemperatureTimeline): la mateixa forma per a tots tres.
 // Al mòbil fa 64 px d'alt, com la d'abans: reproduir, l'hora amb la seva etiqueta i el valor, i a sota la pista
 // amb una columna per hora (la pluja o el vent al mig del mapa, amb els colors del mapa). A partir de 640 px, tot en una fila de
 // 76 px (64 amb un mòbil apaïsat), amb les hores a sota de la pista.
@@ -21,7 +22,7 @@ export type TimeBarColumn = { level: number; color: string; snow?: boolean } | n
 export interface TimeBarLayout { wide: boolean; trackPx: number }
 
 interface MapTimeBarProps {
-  kind: 'radar' | 'wind';
+  kind: 'radar' | 'wind' | 'temperature';
   /** Hores de la barra, i quina es veu. */
   count: number;
   index: number;
@@ -38,7 +39,7 @@ interface MapTimeBarProps {
   /** On és aquest valor («Al lloc», «Al centre»): a partir de 640 px. */
   valueCaption: string;
   columns: ReadonlyArray<TimeBarColumn>;
-  /** Columnes separades (radar), o juntes sobre una franja de color (vent). */
+  /** Columnes separades (radar), o juntes sobre una franja de color (vent i temperatura). */
   joined?: boolean;
   /** Primera hora projectada: una línia blanca i, a partir d'aquí, la trama de projecció. */
   projectionFrom?: number | null;
@@ -52,8 +53,11 @@ interface MapTimeBarProps {
   nowIndex: number | null;
 }
 
+// Cian, el color del mapa del radar (que és on hi ha la temperatura), i verd, el del vent.
+const CYAN = { solid: 'bg-cyan-400', play: 'bg-cyan-400 border-cyan-300/60 text-[#03110f]', playing: 'text-cyan-300', tag: 'text-cyan-300', active: 'text-cyan-300', ring: 'peer-focus-visible:ring-cyan-400/80', focus: 'focus-visible:ring-cyan-400/80' } as const;
 const ACCENT = {
-  radar: { solid: 'bg-cyan-400', play: 'bg-cyan-400 border-cyan-300/60 text-[#03110f]', playing: 'text-cyan-300', tag: 'text-cyan-300', active: 'text-cyan-300', ring: 'peer-focus-visible:ring-cyan-400/80', focus: 'focus-visible:ring-cyan-400/80' },
+  radar: CYAN,
+  temperature: CYAN,
   wind: { solid: 'bg-emerald-400', play: 'bg-emerald-400 border-emerald-300/60 text-[#03110f]', playing: 'text-emerald-300', tag: 'text-emerald-300', active: 'text-emerald-300', ring: 'peer-focus-visible:ring-emerald-400/80', focus: 'focus-visible:ring-emerald-400/80' }
 } as const;
 

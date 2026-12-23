@@ -38,6 +38,8 @@ export default function RadarModal({ lat, lon, initialView = 'radar', timezone, 
   }, []);
   // La projecció que hi ha al radar (0, cap): la capçalera ho diu.
   const [projectionMinutes, setProjectionMinutes] = useState(0);
+  // Al radar es mira la temperatura a 6 dies («Radar · 6 dies»): la capçalera no pot dir «En directe».
+  const [radarForecast, setRadarForecast] = useState(false);
   const panelId = useId();
   const tabIdPrefix = useId();
   const onCloseRef = useRef(onClose);
@@ -192,10 +194,10 @@ export default function RadarModal({ lat, lon, initialView = 'radar', timezone, 
             <>
               {/* Títol del diàleg per al lector de pantalla (a la vista, el diu la pestanya triada). */}
               <h3 id="radar-modal-title" className="sr-only">{isRadar ? t('radarTitle') : t('windTitle')}</h3>
-              <RadarViewTabs view={activeView} onChange={changeView} panelId={panelId} idPrefix={tabIdPrefix} />
+              <RadarViewTabs view={activeView} onChange={changeView} panelId={panelId} idPrefix={tabIdPrefix} forecast={radarForecast} />
             </>
           ) : (
-            <RadarViewTitle view={activeView} projectionMinutes={projectionMinutes} id="radar-modal-title" />
+            <RadarViewTitle view={activeView} projectionMinutes={projectionMinutes} forecast={radarForecast} id="radar-modal-title" />
           )}
           <button
             type="button"
@@ -226,6 +228,7 @@ export default function RadarModal({ lat, lon, initialView = 'radar', timezone, 
                  showLayerMenu={showLayerMenu}
                  setShowLayerMenu={setShowLayerMenu}
                  onProjectionChange={setProjectionMinutes}
+                 onForecastChange={setRadarForecast}
                  zone={zone}
                />
              )}

@@ -87,9 +87,12 @@ const boundsOf = (map: Map): Bounds | null => {
   return b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null;
 };
 
-export function useColdCores({ mapRef, styleReadyRef, webglKey, enabled, frameTimestamp, unit }: Params): void {
+/** Torna true mentre l'hora que es demana encara no és al mapa (la previsió a 6 dies s'hi espera en reproduir). */
+export function useColdCores({ mapRef, styleReadyRef, webglKey, enabled, frameTimestamp, unit }: Params): boolean {
   const [latest, setLatest] = useState<{ meta: SpatialLatest; loadedSec: number } | null>(null);
   const [cover, setCover] = useState<Cover | null>(null);
+  // L'última hora i zona que ja és al mapa, o que no s'ha pogut buscar.
+  const [doneKey, setDoneKey] = useState<string | null>(null);
   const libRef = useRef<EcmwfGridReader | null>(null);
   const coverRef = useRef<Cover | null>(null);
   const unitRef = useRef(unit);
@@ -146,6 +149,7 @@ export function useColdCores({ mapRef, styleReadyRef, webglKey, enabled, frameTi
       } catch (e) {
         console.warn('[Nuclis freds] Error posant-los al mapa:', e);
       }
+      setDoneKey(key);
       return true;
     };
     // Amb el mapa encara carregant l'estil, s'espera que estigui a punt.
@@ -181,6 +185,7 @@ export function useColdCores({ mapRef, styleReadyRef, webglKey, enabled, frameTi
       .catch((e) => {
         if (cancelled || controller.signal.aborted) return;
         console.warn("[Nuclis freds] No s'han pogut buscar:", e);
+        setDoneKey(key);
       });
     return () => {
       cancelled = true;
@@ -208,8 +213,11 @@ export function useColdCores({ mapRef, styleReadyRef, webglKey, enabled, frameTi
       if (map) removeLayers(map);
       coverRef.current = null;
       setCover(null);
+      setDoneKey(null);
     };
   }, [enabled, webglKey, mapRef]);
+
+  return enabled && (wantedKey === null || doneKey !== wantedKey);
 }
 
 function addLayers(map: Map, fc: ColdCoreCollection, unit: WeatherUnit) {

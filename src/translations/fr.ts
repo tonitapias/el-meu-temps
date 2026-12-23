@@ -22,6 +22,7 @@ export const fr = {
   // Capçalera del radar quan hi ha projecció; {{span}} = «1 h» o «50 min».
   radarTitleSubProjection: "En direct et {{span}} de projection",
   windTabSub: "Prévision 6 jours",
+  radarTitleSubForecast: "Température, prévision 6 jours",
   layersTabActive_one: "{{count}} active",
   layersTabActive_other: "{{count}} actives",
   layersTabNone: "Aucune active",
@@ -177,6 +178,10 @@ export const fr = {
   windModeWind: "Vent",
   windModeGusts: "Rafales",
   windModeJet: "Jet",
+  temperatureTimeline: "Heure de la prévision de température",
+  mapSpanLabel: "Heures affichées",
+  mapSpanForecast: "6 jours",
+  layerRadarOnly: "Radar seulement",
   legendGusts: "Rafales à 10 m",
   legendJet: "Courant-jet à {{hpa}} hPa",
   legendJetHint: "En dessous de 100 km/h, pas de jet. Là où il s'incurve vers l'équateur se trouve un thalweg, et là où il se rompt une goutte froide peut se détacher",
