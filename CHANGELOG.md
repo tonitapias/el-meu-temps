@@ -1,8 +1,18 @@
 # Registre de canvis
 
-Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.89.0...v3.90.0](https://github.com/tonitapias/meteoai/compare/v3.89.0...v3.90.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
+Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.90.0...v3.91.0](https://github.com/tonitapias/meteoai/compare/v3.90.0...v3.91.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
 
 Les seccions «Millores publicades entre la vX i la vY» recullen el que es va publicar sense canviar de versió. Les de la v3.26.0 i la v3.9.9, al final, són les notes de les primeres *releases*, tal com es van escriure.
+
+## 🛰️ Novetats de la v3.91.0: les últimes 24 hores del satèl·lit, i les Masses d'aire a tot el globus
+
+- **2 h · 24 h.** Amb els **Núvols HD** o les **Masses d'aire** de fons, el radar porta un selector nou a baix a la dreta. **2 h** és el de sempre; **24 h** ensenya com han anat els núvols o les masses d'aire durant l'últim dia, amb una imatge per hora: per on ha entrat un front o com s'ha format una DANA. S'hi arrossega el dit o es reprodueix.
+- **El dia i la nit, a la barra.** Les columnes diuen on era el sol a cada hora: blau de nit, taronja quan surt o es pon i groc de dia. Ajuda a trobar l'hora que busques.
+- **Amb les isobares.** Van a l'hora de la imatge, i també l'ombra de la nit. La pluja del radar i els llamps no es guarden tantes hores i a 24 h s'amaguen; el menú de capes ho diu («Només a «2 h»»). En tornar a 2 h són com els tenies.
+- **Les Masses d'aire, a tot el globus.** Mirant Europa o l'Àfrica amb el mapa allunyat, la resta del món ja no queda buida: al voltant de la imatge de Meteosat hi ha el mosaic mundial, que surt cada 3 hores. La llegenda en diu l'hora («Resta del món: 22:00»). De prop no es baixa res de més.
+- **També amb el mapa allunyat del tot.** Mirant Europa o l'Àfrica, la imatge de les Masses d'aire desapareixia; ara s'hi veu.
+- **En girar el mòbil,** el mapa ja no deixa una franja buida a la dreta.
+- Als quatre idiomes.
 
 ## 🌡️ Novetats de la v3.90.0: la temperatura i les isobares, a 6 dies
 
