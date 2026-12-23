@@ -32,6 +32,7 @@ import { mapboxUiStrings } from '../../utils/mapboxLocale';
 import { getSatProxyBase, onSatProxyBaseChange, recheckSatProxy, satProxyBase } from '../../services/satProxyBase';
 import { retargetTileSources, tileSourceUsesBase } from '../../utils/tileSourceRetarget';
 import { createNasaTrueColorSource, NASA_TRUECOLOR_SOURCE_ID } from '../../utils/nasaTrueColorSource';
+import { settleLightMap } from '../../utils/lightMap';
 
 // --- CIRURGIA: FORAT NEGRE PER A CANCEL·LACIÓ DE XARXA ---
 const TRANSPARENT_PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
@@ -41,6 +42,10 @@ const TRANSPARENT_PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAA
 // d'uns dos minuts («Web page caused context loss and was blocked»), tampoc si l'app es recarrega ella mateixa (mesurat
 // el 23/12/2026): per això l'avís demana esperar i tornar-ho a provar.
 const CONTEXT_LOSS_REPEAT_MS = 60_000;
+
+// Mapa lleuger (utils/lightMap.ts): tessel·les que ja no es veuen i es guarden per si s'hi torna, per capa. De fàbrica són cinc
+// pantalles: en allunyar-se, les d'abans (uns 1,3 MB cadascuna) s'hi quedaven.
+const LIGHT_MAX_TILE_CACHE = 4;
 
 // Tipatge propi per a l'esdeveniment d'error de Mapbox GL (evita els
 // dobles casts `as unknown as X` que hi havia abans).
@@ -153,6 +158,7 @@ export function useMapLifecycle({
       setMapStopped(true);
     };
 
+    const lightMap = settleLightMap();
     const createMap = () => new mapboxgl.Map({
       container,
       // `glyphs`: tipografies per a la capa vectorial d'etiquetes (symbol).
@@ -167,7 +173,8 @@ export function useMapLifecycle({
       maxZoom: 18,
       minZoom: 2,
       fadeDuration: 0,
-      projection: { name: 'globe' },
+      projection: { name: lightMap ? 'mercator' : 'globe' },
+      ...(lightMap ? { maxTileCacheSize: LIGHT_MAX_TILE_CACHE } : {}),
       antialias: false,
 
       transformRequest: (url, resourceType) => {

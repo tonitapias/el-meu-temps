@@ -24,6 +24,7 @@ interface FakeMapInstance {
   flights: Record<string, unknown>[];
   jumps: Record<string, unknown>[];
   zoom: number;
+  options?: { projection?: { name: string }; maxTileCacheSize?: number };
   // On mira el mapa (getCenter): per defecte, Barcelona.
   center: { lng: number; lat: number };
   errors: string[];
@@ -45,7 +46,7 @@ vi.mock('mapbox-gl', () => {
     zoom = 7;
     errors: string[] = [];
     loading = new Set<string>();
-    constructor(options?: { zoom?: number }) {
+    constructor(readonly options?: { zoom?: number }) {
       if (typeof options?.zoom === 'number') this.zoom = options.zoom;
       const g = globalThis as unknown as { __radarTestMaps: FakeMap[]; __radarTestNoWebgl?: boolean };
       if (g.__radarTestNoWebgl) throw new Error('Failed to initialize WebGL.');
@@ -391,6 +392,25 @@ describe('RadarMap', () => {
       } finally {
         clock.mockRestore();
       }
+    }, 20000);
+  });
+
+  describe('mapa lleuger (utils/lightMap.ts)', () => {
+    afterEach(() => Reflect.deleteProperty(navigator, 'deviceMemory'));
+
+    it('amb 2 GB de memòria o menys, el mapa és pla i guarda menys tessel·les; amb més, el globus de sempre', async () => {
+      const big = await mountRadar();
+      expect(big.options?.projection).toEqual({ name: 'globe' });
+      expect(big.options).not.toHaveProperty('maxTileCacheSize');
+      cleanup();
+
+      Object.defineProperty(navigator, 'deviceMemory', { value: 2, configurable: true });
+      await mountRadar();
+      const small = maps().at(-1)!;
+      expect(small).not.toBe(big);
+      expect(small.options?.projection).toEqual({ name: 'mercator' });
+      expect(small.options?.maxTileCacheSize).toBeLessThan(10);
+      expect(small.errors).toEqual([]);
     }, 20000);
   });
 

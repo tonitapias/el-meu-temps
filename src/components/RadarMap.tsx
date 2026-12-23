@@ -54,6 +54,7 @@ import { useColdCores } from '../hooks/radar/useColdCores';
 import { useIsotherms } from '../hooks/radar/useIsotherms';
 import { useWindField, useWindTimeline } from '../hooks/radar/useWindField';
 import { useMapPoint } from '../hooks/radar/useMapPoint';
+import { useJetCrashGuard } from '../hooks/radar/useJetCrashGuard';
 import { useRadarPlaceRain } from '../hooks/radar/useRadarPlaceRain';
 import { useWindPlaceSeries } from '../hooks/radar/useWindPlaceSeries';
 import { useNow } from '../hooks/useNow';
@@ -282,6 +283,8 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     currentFrameTimestampRef,
     styleReadyRef
   });
+
+  useJetCrashGuard(jetOn);
 
   // Hores pròpies de cada satèl·lit HD i dels llamps: només es demanen amb la
   // capa activa (les de Meteosat, més amunt).

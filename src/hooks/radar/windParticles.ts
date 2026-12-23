@@ -13,6 +13,7 @@
 // S'atura del tot amb la pestanya del navegador amagada, el mapa de vent tancat o «reduir el moviment» al sistema.
 import type { Map } from 'mapbox-gl';
 import { fieldCellFor, particleCountFor, particleScreenSpeed, sampleWind, wrapLon, type WindGrid } from '../../utils/windField';
+import { isLightMap } from '../../utils/lightMap';
 
 const FPS = 30;
 // Quina part del rastre queda al cap d'un segon, i cada quant s'alternen els dos llenços.
@@ -24,6 +25,8 @@ const PARTICLE_COLOR = 'rgba(255,255,255,0.88)';
 const MIN_LIFE = 1.2;
 const MAX_LIFE = 3.4;
 const LINE_WIDTH = 1.15;
+/** Píxels del llenç per píxel CSS, com a màxim; amb el mapa lleuger, 1: són dos llenços de tota la pantalla. */
+const MAX_DPR = 2;
 
 interface ScreenField {
   /** Distància entre punts (px CSS). */
@@ -67,6 +70,7 @@ export class WindParticles {
   private last = 0;
   private moving = false;
   private active = false;
+  private readonly maxDpr = isLightMap() ? 1 : MAX_DPR;
   private readonly motionQuery: MediaQueryList | null;
   readonly stats: WindParticleStats = { particles: 0, fieldMs: 0, fieldCells: 0, frameMs: 0, fps: 0 };
   private fpsWindow: number[] = [];
@@ -155,7 +159,7 @@ export class WindParticles {
     const container = this.map.getContainer();
     const w = container.clientWidth;
     const h = container.clientHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
     if (w !== this.width || h !== this.height || this.canvases[0].width !== Math.round(w * dpr)) {
       this.width = w;
       this.height = h;
