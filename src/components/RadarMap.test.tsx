@@ -406,7 +406,7 @@ describe('RadarMap', () => {
 
       Object.defineProperty(navigator, 'deviceMemory', { value: 2, configurable: true });
       await mountRadar();
-      const small = maps().at(-1)!;
+      const small = maps()[maps().length - 1];
       expect(small).not.toBe(big);
       expect(small.options?.projection).toEqual({ name: 'mercator' });
       expect(small.options?.maxTileCacheSize).toBeLessThan(10);
