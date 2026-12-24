@@ -1,9 +1,9 @@
 // src/components/radar/RadarLayerMenu.test.tsx
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { useEffect, useState } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { changeLanguage } from '../../i18n';
-import { RadarLayerMenu, type RadarMenuView } from './RadarLayerMenu';
+import { RadarLayerMenu, type Backdrop, type RadarMenuView } from './RadarLayerMenu';
 import type { MapSpan } from './MapSpanToggle';
 import { getCloudSource, type BaseLayerConfig, type BaseLayerType, type CloudSource, type HdAgency, type Overlays } from '../../utils/radarPhysics';
 import { DEFAULT_OVERLAYS } from '../../utils/radarLayerPrefs';
@@ -18,7 +18,9 @@ const BASE_LAYERS: Record<BaseLayerType, BaseLayerConfig> = {
 
 // Estat com el de RadarMap: toggleOverlay inverteix una capa i setCloudSource escriu la imatge de fons.
 const state = {} as { overlays: Overlays; base: BaseLayerType };
-function Harness({ view, initial, cloudSatellite, span }: { view?: RadarMenuView; initial?: Partial<Overlays>; cloudSatellite?: HdAgency | null; span?: MapSpan }) {
+function Harness({ view, initial, cloudSatellite, span, onPickBackdrop }: {
+  view?: RadarMenuView; initial?: Partial<Overlays>; cloudSatellite?: HdAgency | null; span?: MapSpan; onPickBackdrop?: (next: Backdrop) => void;
+}) {
   const [overlays, setOverlays] = useState<Overlays>({ ...DEFAULT_OVERLAYS, ...initial });
   const [base, setBase] = useState<BaseLayerType>('sat_optic');
   const [open, setOpen] = useState(true);
@@ -47,6 +49,7 @@ function Harness({ view, initial, cloudSatellite, span }: { view?: RadarMenuView
       baseLayers={BASE_LAYERS}
       view={view}
       span={span}
+      onPickBackdrop={onPickBackdrop}
     />
   );
 }
@@ -218,7 +221,8 @@ describe('RadarLayerMenu', () => {
       const tile = screen.getByRole('button', { name });
       expect(tile).toBeDisabled();
       expect(tile).toHaveAttribute('aria-pressed', 'false');
-      expect(tile).toHaveTextContent('Només al radar');
+      // La pluja sí que té previsió, però no alhora que la temperatura.
+      expect(tile).toHaveTextContent(name === 'Pluja' ? 'Sense la temperatura' : 'Només al radar');
       fireEvent.click(tile);
     }
     // El que tenia triat l'usuari es queda igual: en tornar al radar, la pluja hi és.
@@ -226,6 +230,27 @@ describe('RadarLayerMenu', () => {
     // Les isobares i la temperatura, sí; són les dues que es compten.
     expect(screen.getByRole('button', { name: 'Isobares' })).toBeEnabled();
     expect(screen.getByRole('tab', { name: 'Meteo 2 actives' })).toBeTruthy();
+  });
+
+  it('amb la pluja a 6 dies, la Pluja és la prevista i no hi ha cap imatge de fons; triar la que ja hi havia ho avisa igualment', () => {
+    const onPickBackdrop = vi.fn();
+    render(<Harness span="rain" onPickBackdrop={onPickBackdrop} initial={{ satIR: false, hdMeteosat: true, precip: true, lightning: true, isobars: true }} />);
+    const rain = screen.getByRole('button', { name: 'Pluja' });
+    expect(rain).toBeEnabled();
+    expect(rain).toHaveAttribute('aria-pressed', 'true');
+    expect(rain).toHaveTextContent('Previsió');
+    expect(screen.getByRole('button', { name: 'Llamps' })).toBeDisabled();
+    expect(screen.getByRole('tab', { name: 'Meteo 2 actives' })).toBeTruthy();
+    expect(checked('Cap')).toBe(true);
+    expect(checked('Núvols HD')).toBe(false);
+    expect(screen.queryByRole('radiogroup', { name: 'Satèl·lit HD' })).toBeNull();
+    // «Cap» ja surt triat: tocar-lo no esborra el satèl·lit de l'usuari.
+    fireEvent.click(radio('Cap'));
+    expect(onPickBackdrop).not.toHaveBeenCalled();
+    expect(state.overlays.hdMeteosat).toBe(true);
+    fireEvent.click(radio('Núvols HD'));
+    expect(onPickBackdrop).toHaveBeenCalledWith('hd');
+    expect(state.overlays.hdMeteosat).toBe(true);
   });
 
   it('amb les últimes 24 h del satèl·lit, la pluja i els llamps són «només a 2 h»; la nit i les isobares, no', () => {

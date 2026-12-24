@@ -11,7 +11,8 @@ import { readStorage } from '../../utils/safeStorage';
 import type { WeatherUnit } from '../../utils/formatters';
 import { surfaceTempRgb } from '../../utils/surfaceTemperature';
 import { windRgb } from '../../utils/windField';
-import { probeMainText, probeSubText, type MapProbeValue } from '../../utils/mapProbe';
+import { probeMainText, probeSubText, rainPeriodText, type MapProbeValue } from '../../utils/mapProbe';
+import { rainForecastColor, type RainForecastTheme } from '../../utils/rainForecast';
 
 interface MapProbeProps {
   mapRef: MutableRefObject<mapboxgl.Map | null>;
@@ -22,13 +23,16 @@ interface MapProbeProps {
   value: MapProbeValue | null | undefined;
   formatTime: (sec: number) => string;
   onRemove: () => void;
+  /** Els colors de la pluja prevista que porta el mapa. */
+  rainTheme?: RainForecastTheme;
 }
+const DRY_COLOR = '#475569';
 
 const rgb = ([r, g, b]: [number, number, number]) => `rgb(${r}, ${g}, ${b})`;
 // Esdeveniments que no han d'arribar al mapa des de l'etiqueta (no el mou, no hi deixa un punt nou ni l'acosta).
 const STOPPED = ['mousedown', 'touchstart', 'click', 'dblclick'] as const;
 
-export function MapProbe({ mapRef, webglKey, point, value, formatTime, onRemove }: MapProbeProps) {
+export function MapProbe({ mapRef, webglKey, point, value, formatTime, onRemove, rainTheme = 'dark' }: MapProbeProps) {
   const { t, lang } = useTranslation();
   // La unitat de l'app (°C o °F), com la desa usePreferences; només es llegeix (el radar no la pot canviar).
   const [unit] = useState<WeatherUnit>(() => (readStorage('meteoai_unit') === 'F' ? 'F' : 'C'));
@@ -62,9 +66,12 @@ export function MapProbe({ mapRef, webglKey, point, value, formatTime, onRemove 
     markerRef.current?.setLngLat([point.lng, point.lat]);
   }, [point.lng, point.lat]);
 
-  const main = value ? probeMainText(value, unit) : null;
-  const sub = value ? probeSubText(value, formatTime(value.validSec), lang, t('probeGust', 'Ratxa')) : null;
-  const swatch = value ? rgb(value.kind === 'temperature' ? surfaceTempRgb(value.celsius, value.level) : windRgb(value.kmh)) : null;
+  const main = value ? probeMainText(value, unit, lang, t('timeBarDry', 'Sec')) : null;
+  const time = !value ? '' : value.kind === 'rain' ? rainPeriodText(value.validSec, value.hours, formatTime) : formatTime(value.validSec);
+  const sub = value ? probeSubText(value, time, lang, t('probeGust', 'Ratxa')) : null;
+  const swatch = !value ? null
+    : value.kind === 'rain' ? rainForecastColor(value.mmPerHour, rainTheme) ?? DRY_COLOR
+      : rgb(value.kind === 'temperature' ? surfaceTempRgb(value.celsius, value.level) : windRgb(value.kmh));
   const text = value === null ? t('probeNoData', 'Sense dades')
     : value === undefined ? t('probeLoading', 'Carregant…')
       : `${main} · ${sub}`;

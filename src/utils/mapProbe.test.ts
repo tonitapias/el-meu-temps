@@ -1,6 +1,6 @@
 // src/utils/mapProbe.test.ts
 import { describe, it, expect } from 'vitest';
-import { probeMainText, probeSubText, sampleShownWind, sampleTemperature, windFromDeg, type MapProbeValue } from './mapProbe';
+import { probeMainText, probeSubText, rainPeriodText, sampleRain, sampleShownWind, sampleTemperature, windFromDeg, type MapProbeValue } from './mapProbe';
 import { getCardinalLabel } from './astronomyMath';
 import type { SpeedGrid, WindGrid } from './windField';
 
@@ -61,6 +61,21 @@ describe('sampleShownWind', () => {
   it('una ratxa on no hi ha vent mitjà: la ratxa, sense direcció', () => {
     const v = sampleShownWind(shown(windGrid(NaN, NaN), speedGrid(10)), 41.5, 2.5);
     expect(v).toMatchObject({ kind: 'wind', gust: true, fromDeg: null });
+  });
+});
+
+describe('la pluja prevista', () => {
+  const layer = { omUrl: 'om://rain', label: 'ECMWF', validSec: 7200, hours: 3 };
+  it("els mm/h de la capa que es veu, amb les hores que porta; sense dades, encara res", async () => {
+    expect(await sampleRain([layer], async () => ({ value: 1.24 }))).toEqual({ kind: 'rain', mmPerHour: 1.24, label: 'ECMWF', validSec: 7200, hours: 3 });
+    expect(await sampleRain([layer], async () => { throw new Error('sense dades'); })).toBeUndefined();
+    expect(await sampleRain([], async () => ({ value: 1 }))).toBeUndefined();
+  });
+
+  it('«1,2 mm/h», «12 mm/h» o la paraula de sec, i les hores que cobreix', () => {
+    const text = (mmPerHour: number) => probeMainText({ kind: 'rain', mmPerHour, label: 'ECMWF', validSec: 7200, hours: 1 }, 'C', 'ca', 'Sec');
+    expect([0, 0.09, 0.1, 1.24, 9.94, 9.96, 12.3].map(text)).toEqual(['Sec', 'Sec', '0,1 mm/h', '1,2 mm/h', '9,9 mm/h', '10 mm/h', '12 mm/h']);
+    expect(rainPeriodText(15 * 3600, 3, (sec) => `${sec / 3600}:00`)).toBe('12:00–15:00');
   });
 });
 

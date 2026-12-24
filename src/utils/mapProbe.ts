@@ -2,7 +2,8 @@
 // Un toc al mapa amb la capa de temperatura o al mapa de vent: el valor d'aquell punt, llegit de les mateixes dades
 // que pinten els colors (sense baixar res més). Aquí hi ha la part pura: què es llegeix i com es diu.
 import { getCardinalLabel } from './astronomyMath';
-import { formatTemp, type WeatherUnit } from './formatters';
+import { formatDecimal, formatTemp, type WeatherUnit } from './formatters';
+import { RAIN_FORECAST_DRY } from './rainForecast';
 import { sampleSpeed, sampleWind, type SpeedGrid, type WindGrid } from './windField';
 import type { Language } from '../translations';
 import { TEMP_LEVEL_HPA, type TempLevel } from './surfaceTemperature';
@@ -10,6 +11,8 @@ import { TEMP_LEVEL_HPA, type TempLevel } from './surfaceTemperature';
 export type MapProbeValue =
   // level: a 2 m (sense, o 'surface'), a 850 hPa ('mid') o a 500 hPa ('upper').
   | { kind: 'temperature'; celsius: number; label: string; validSec: number; level?: TempLevel }
+  // La pluja prevista: la mitjana de les `hours` hores que s'acaben a validSec.
+  | { kind: 'rain'; mmPerHour: number; label: string; validSec: number; hours: number }
   // hpa: el corrent en jet (el vent d'aquest nivell); sense, el vent a 10 m.
   | { kind: 'wind'; kmh: number; fromDeg: number | null; gust: boolean; label: string; validSec: number; hpa?: number };
 
@@ -24,8 +27,11 @@ export type MapProbeSample = MapProbeValue | null | undefined;
 /** D'on ve el vent (graus, 0 = nord, 90 = est) a partir de u (cap a l'est) i v (cap al nord). */
 export const windFromDeg = (u: number, v: number): number => ((Math.atan2(-u, -v) * 180) / Math.PI + 360) % 360;
 
-/** Una capa de temperatura que es veu: el seu fitxer (amb la variable), el model, l'hora i el nivell. */
-export interface TempLayerRef { omUrl: string; label: string; validSec: number; level?: TempLevel }
+/**
+ * Una capa del model que es veu: el seu fitxer (amb la variable), el model, l'hora i el nivell de la temperatura o, de la pluja,
+ * quantes hores porta. `look`, de quins colors és: dues capes amb un altre look no es barregen.
+ */
+export interface TempLayerRef { omUrl: string; label: string; validSec: number; level?: TempLevel; hours?: number; look?: string }
 
 /**
  * Temperatura en un punt: de la primera capa (de dalt a baix: l'HD, el global) que hi té dada. `read` és el
@@ -47,6 +53,19 @@ export async function sampleTemperature(
       }
     } catch {
       // Encara sense dades d'aquesta capa (acaba d'arribar): la de sota.
+    }
+  }
+  return undefined;
+}
+
+/** La pluja prevista en un punt, amb la mateixa regla que sampleTemperature. */
+export async function sampleRain(layers: TempLayerRef[], read: (omUrl: string) => Promise<{ value: number }>): Promise<MapProbeSample> {
+  for (const { omUrl, label, validSec, hours = 1 } of layers) {
+    try {
+      const { value } = await read(omUrl);
+      if (Number.isFinite(value)) return { kind: 'rain', mmPerHour: Math.max(0, value), label, validSec, hours };
+    } catch {
+      // Encara sense dades d'aquesta capa.
     }
   }
   return undefined;
@@ -77,9 +96,18 @@ export function sampleShownWind(
   return { kind: 'wind', kmh: Math.hypot(uv[0], uv[1]) * 3.6, fromDeg, gust: false, label, validSec, ...(shown.hpa ? { hpa: shown.hpa } : {}) };
 }
 
-/** El número gran de l'etiqueta: «8°» o «23 km/h», amb les unitats de l'app per a la temperatura. */
-export const probeMainText = (value: MapProbeValue, unit: WeatherUnit): string =>
-  value.kind === 'temperature' ? `${formatTemp(value.celsius, unit)}°` : `${Math.round(value.kmh)} km/h`;
+/** «1,2 mm/h», o la paraula de l'idioma per a sec si no arriba a 0,1. */
+export const rainText = (mmPerHour: number, lang: Language, dryWord: string): string =>
+  mmPerHour < RAIN_FORECAST_DRY ? dryWord : `${mmPerHour >= 9.95 ? Math.round(mmPerHour) : formatDecimal(mmPerHour, lang)} mm/h`;
+
+/** L'estona que cobreix la pluja prevista: «14:00–15:00». */
+export const rainPeriodText = (validSec: number, hours: number, formatTime: (sec: number) => string): string =>
+  `${formatTime(validSec - hours * 3600)}–${formatTime(validSec)}`;
+
+/** El número gran de l'etiqueta: «8°», «23 km/h» o «1,2 mm/h», amb les unitats de l'app per a la temperatura. */
+export const probeMainText = (value: MapProbeValue, unit: WeatherUnit, lang: Language = 'ca', dryWord = ''): string =>
+  value.kind === 'temperature' ? `${formatTemp(value.celsius, unit)}°`
+    : value.kind === 'rain' ? rainText(value.mmPerHour, lang, dryWord) : `${Math.round(value.kmh)} km/h`;
 
 /**
  * La línia de sota: de quin model i de quina hora és (com a la llegenda) i, del vent, d'on ve i si és la ratxa; de la
@@ -88,7 +116,7 @@ export const probeMainText = (value: MapProbeValue, unit: WeatherUnit): string =
  */
 export const probeSubText = (value: MapProbeValue, time: string, lang: Language, gustWord: string): string => {
   const parts: string[] = [];
-  const hpa = value.kind === 'temperature' ? (value.level ? TEMP_LEVEL_HPA[value.level] : undefined) : value.hpa;
+  const hpa = value.kind === 'temperature' ? (value.level ? TEMP_LEVEL_HPA[value.level] : undefined) : value.kind === 'wind' ? value.hpa : undefined;
   if (hpa) parts.push(`${hpa} hPa`);
   if (value.kind === 'wind') {
     if (value.gust) parts.push(gustWord);

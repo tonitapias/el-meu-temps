@@ -2,6 +2,8 @@ import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, CloudRain, Gauge, Snowflake, Thermometer, Wind, Zap } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { TEMP_LEGEND, surfaceTempLegendGradient, type TempLevel } from '../../utils/surfaceTemperature';
+import { formatDecimal } from '../../utils/formatters';
+import { RAIN_FORECAST_STEPS, rainForecastLegendColors, type RainForecastTheme } from '../../utils/rainForecast';
 import { rainLegendColors, type RadarPalette } from '../../utils/rainPalette';
 import { JET_HPA, JET_LEGEND, jetLegendGradient, windLegendGradient, type WindColorMode } from '../../utils/windField';
 
@@ -86,6 +88,11 @@ interface RadarLegendProps {
   surfaceTempLoading?: boolean;
   /** Nivell de la temperatura: a 2 m, a 850 hPa o a 500 hPa. */
   surfaceTempLevel?: TempLevel;
+  /** Pluja prevista a 6 dies: model i hores que cobreix la que es veu (null mentre carrega) i els seus colors. */
+  showRainForecast?: boolean;
+  rainForecastModel?: string | null;
+  rainForecastPeriod?: string | null;
+  rainForecastTheme?: RainForecastTheme;
   /** Isobares actives: interval al zoom actual, hora del model que es veu (null mentre carrega) i estat. */
   showIsobars?: boolean;
   isobarStep?: number;
@@ -137,14 +144,15 @@ export function RadarLegend({
   showPrecip, showLightning, palette = 'nexrad', showAirmass = false, airmassTime = null, airmassRestTime = null,
   showSurfaceTemp = false, surfaceTempModel = null, surfaceTempTime = null, surfaceTempState = 'off', surfaceTempLoading = false,
   surfaceTempLevel = 'surface',
+  showRainForecast = false, rainForecastModel = null, rainForecastPeriod = null, rainForecastTheme = 'dark',
   showIsobars = false, isobarStep = 4, isobarTime = null, isobarState = 'off', isobarUpper = false,
   showWind = false, windModel = null, windTime = null, windState = 'off', windLoading = false, windMode = 'wind'
 }: RadarLegendProps) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const [open, setOpen] = useState(false);
   const cardId = useId();
 
-  if (!showPrecip && !showLightning && !showAirmass && !showSurfaceTemp && !showIsobars && !showWind) return null;
+  if (!showPrecip && !showLightning && !showAirmass && !showSurfaceTemp && !showRainForecast && !showIsobars && !showWind) return null;
   const showScale = showPrecip || showLightning;
   const rainColors = rainLegendColors(palette);
 
@@ -159,10 +167,12 @@ export function RadarLegend({
         type="button"
         onClick={toggle}
         aria-expanded={false}
-        className={`pointer-events-auto flex items-center gap-1.5 min-h-[28px] px-2 py-1 rounded-lg bg-black/55 border border-white/15 text-[10px] font-mono leading-none text-slate-300 hover:text-white hover:border-white/30 transition-colors ${FOCUS}`}
+        // En pantalles de 320 px, el botó de les hores amb tres opcions arriba fins aquí.
+        className={`pointer-events-auto max-[359px]:mb-5 flex items-center gap-1.5 min-h-[28px] px-2 py-1 rounded-lg bg-black/55 border border-white/15 text-[10px] font-mono leading-none text-slate-300 hover:text-white hover:border-white/30 transition-colors ${FOCUS}`}
       >
         {showPrecip
           ? <Steps colors={rainColors.slice(1, 10)} className="w-8" />
+          : showRainForecast ? <Steps colors={rainForecastLegendColors(rainForecastTheme)} className="w-8" />
           : showLightning || showSurfaceTemp || showAirmass || showWind
             ? <span aria-hidden="true" className="w-8 h-1.5 rounded-sm" style={{ background: showLightning ? LIGHTNING_GRADIENT : showWind ? (windMode === 'jet' ? JET_GRADIENT : WIND_GRADIENT) : showSurfaceTemp ? tempGradient : AIRMASS_GRADIENT }} />
             : <IsobarSample />}
@@ -176,7 +186,8 @@ export function RadarLegend({
     <div
       id={cardId}
       data-testid="radar-legend"
-      className="pointer-events-auto rounded-lg bg-black/60 border border-white/15 px-2 pt-1 pb-1.5 text-[10px] font-mono leading-none text-slate-300 duration-150"
+      // Al mòbil, oberta fa mig mapa d'ample: el marge la deixa sobre del botó de les hores, que és a la dreta.
+      className="pointer-events-auto mb-5 sm:mb-0 rounded-lg bg-black/60 border border-white/15 px-2 pt-1 pb-1.5 text-[10px] font-mono leading-none text-slate-300 duration-150"
     >
       <button
         type="button"
@@ -283,8 +294,35 @@ export function RadarLegend({
           <p className="mt-1 max-w-[14rem] whitespace-normal leading-snug text-slate-300">{t('probeHint', 'Toca el mapa per veure el valor d\'un punt')}</p>
         </div>
       )}
+      {/* La pluja prevista: set graons amb el llindar de cadascun, i que és del model i no del radar. */}
+      {showRainForecast && (
+        <div data-testid="rain-forecast-legend">
+          <span className="flex items-center gap-1 whitespace-nowrap text-slate-200">
+            <CloudRain className="w-3 h-3 text-violet-300 shrink-0" aria-hidden="true" />
+            {t('legendRainForecast', 'Pluja o neu prevista')}
+          </span>
+          <span className="mt-1 block pl-4 whitespace-nowrap text-slate-300">
+            {surfaceTempState === 'error' ? t('legendSurfaceTempError', 'no disponible')
+              : rainForecastModel && rainForecastPeriod && !surfaceTempLoading ? `${rainForecastModel} · ${rainForecastPeriod}`
+                : t('legendSurfaceTempLoading', 'carregant…')}
+          </span>
+          <span className="mt-1.5 grid grid-cols-7 w-[182px] text-slate-400">
+            {RAIN_FORECAST_STEPS.map(({ from }, k) => (
+              <span key={from}>
+                <span aria-hidden="true" className="block h-1.5 border-y border-white/15" style={{ background: rainForecastLegendColors(rainForecastTheme)[k] }} />
+                <span className="mt-1 block">{from < 1 ? formatDecimal(from, lang) : from}</span>
+              </span>
+            ))}
+          </span>
+          <span className="mt-0.5 block w-[182px] text-right text-slate-500">mm/h</span>
+          <p className="mt-1 max-w-[14rem] whitespace-normal leading-snug text-slate-200">
+            {t('legendRainForecastHint', "Previsió del model, no la imatge del radar. La neu, en mm d'aigua")}
+          </p>
+          <p className="mt-1 max-w-[14rem] whitespace-normal leading-snug text-slate-300">{t('probeHint', 'Toca el mapa per veure el valor d\'un punt')}</p>
+        </div>
+      )}
       {showIsobars && (
-        <div data-testid="isobars-legend" className={showScale || showAirmass || showSurfaceTemp ? 'mt-2 pt-1.5 border-t border-white/10' : ''}>
+        <div data-testid="isobars-legend" className={showScale || showAirmass || showSurfaceTemp || showRainForecast ? 'mt-2 pt-1.5 border-t border-white/10' : ''}>
           <span className="flex items-center gap-1 whitespace-nowrap text-slate-200">
             <Gauge className="w-3 h-3 text-indigo-300 shrink-0" aria-hidden="true" />
             {isobarUpper ? t('legendIsohypses', 'Isohipses 500 hPa') : t('legendIsobars', 'Isobares')}

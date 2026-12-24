@@ -1,6 +1,6 @@
 // src/components/radar/MapTimeBar.tsx
 // La barra de temps del radar (RadarPlaybackControls), del mapa de vent (WindTimeline) i de la temperatura a 6 dies
-// (TemperatureTimeline), i la del satèl·lit de les últimes 24 h (SatelliteTimeline): la mateixa forma per a totes.
+// (TemperatureTimeline) o la pluja prevista (RainForecastTimeline), i la del satèl·lit de les últimes 24 h (SatelliteTimeline): la mateixa forma per a totes.
 // Al mòbil fa 64 px d'alt, com la d'abans: reproduir, l'hora amb la seva etiqueta i el valor, i a sota la pista
 // amb una columna per hora (la pluja o el vent al mig del mapa, amb els colors del mapa). A partir de 640 px, tot en una fila de
 // 76 px (64 amb un mòbil apaïsat), amb les hores a sota de la pista.
@@ -22,7 +22,7 @@ export type TimeBarColumn = { level: number; color: string; snow?: boolean } | n
 export interface TimeBarLayout { wide: boolean; trackPx: number }
 
 interface MapTimeBarProps {
-  kind: 'radar' | 'wind' | 'temperature' | 'satellite';
+  kind: 'radar' | 'wind' | 'temperature' | 'rain' | 'satellite';
   /** Hores de la barra, i quina es veu. */
   count: number;
   index: number;
@@ -41,6 +41,8 @@ interface MapTimeBarProps {
   columns: ReadonlyArray<TimeBarColumn>;
   /** Columnes separades (radar), o juntes sobre una franja de color (vent i temperatura). */
   joined?: boolean;
+  /** Amb les columnes juntes, sense la franja de color del darrere: amb la pluja, les hores seques són buides. */
+  bare?: boolean;
   /** Primera hora projectada: una línia blanca i, a partir d'aquí, la trama de projecció. */
   projectionFrom?: number | null;
   /** Hores on comença un dia. */
@@ -58,6 +60,7 @@ const CYAN = { solid: 'bg-cyan-400', play: 'bg-cyan-400 border-cyan-300/60 text-
 const ACCENT = {
   radar: CYAN,
   temperature: CYAN,
+  rain: CYAN,
   satellite: CYAN,
   wind: { solid: 'bg-emerald-400', play: 'bg-emerald-400 border-emerald-300/60 text-[#03110f]', playing: 'text-emerald-300', tag: 'text-emerald-300', active: 'text-emerald-300', ring: 'peer-focus-visible:ring-emerald-400/80', focus: 'focus-visible:ring-emerald-400/80' }
 } as const;
@@ -79,13 +82,13 @@ const DEFAULT_TRACK_PX = 292;
 
 const pct = (v: number) => `${(v * 100).toFixed(2)}%`;
 
-const Columns = memo(function Columns({ columns, joined, projectionFrom }: { columns: ReadonlyArray<TimeBarColumn>; joined: boolean; projectionFrom: number | null }) {
+const Columns = memo(function Columns({ columns, joined, bare, projectionFrom }: { columns: ReadonlyArray<TimeBarColumn>; joined: boolean; bare: boolean; projectionFrom: number | null }) {
   const n = columns.length;
   const strip = useMemo(() => {
-    if (!joined || n < 2) return null;
+    if (!joined || bare || n < 2) return null;
     const stops = columns.flatMap((c, k) => (c ? [`${c.color} ${pct((k + 0.5) / n)}`] : []));
     return stops.length > 1 ? `linear-gradient(90deg, ${stops.join(', ')})` : null;
-  }, [columns, joined, n]);
+  }, [columns, joined, bare, n]);
   return (
     <>
       {strip && <span className="absolute inset-0 opacity-50" style={{ background: strip }} />}
@@ -112,7 +115,7 @@ const Columns = memo(function Columns({ columns, joined, projectionFrom }: { col
 });
 
 export function MapTimeBar({
-  kind, count, index, onSeek, playing, onTogglePlay, time, pending = false, tag, value, valueCaption, columns, joined = false,
+  kind, count, index, onSeek, playing, onTogglePlay, time, pending = false, tag, value, valueCaption, columns, joined = false, bare = false,
   projectionFrom = null, dayStarts, labelsFor, sliderLabel, sliderValue, nowIndex
 }: MapTimeBarProps) {
   const { t } = useTranslation();
@@ -227,7 +230,7 @@ export function MapTimeBar({
           <div ref={trackRef} aria-hidden="true" data-testid={`${kind}-track`} className={`relative ${wide ? 'h-[52px]' : 'h-[30px]'}`}>
             <span className={`absolute inset-x-0 top-0 ${wide ? 'h-9' : 'h-[30px]'} rounded-[7px] overflow-hidden bg-white/[0.06]`}>
               {projectionFrom !== null && <span className="absolute inset-y-0 right-0" style={{ left: pct(projectionFrom / count), background: HATCH }} />}
-              <Columns columns={columns} joined={joined} projectionFrom={projectionFrom} />
+              <Columns columns={columns} joined={joined} bare={bare} projectionFrom={projectionFrom} />
               {dayStarts?.map((k) => <span key={k} data-day-start={k} className="absolute inset-y-0 w-px bg-white/45" style={{ left: pct(k / count) }} />)}
               {projectionFrom !== null && <span className="absolute inset-y-0 w-0.5 -ml-px bg-white" style={{ left: pct(projectionFrom / count) }} />}
             </span>

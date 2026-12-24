@@ -7,6 +7,8 @@
 // de seguida: dos nivells no es barregen mai.
 // L'hora és la del fotograma del radar o, amb la previsió a 6 dies, la de la seva barra: llavors diu quan ja es veu
 // (readyAtSec), perquè la reproducció s'esperi, i llegeix per avançat les hores següents (prefetchSecs).
+// També pinta la pluja prevista a 6 dies (el camp «rain», utils/rainForecast.ts). És transparent on no plou, i per això només
+// en dibuixa un model: l'HD si cobreix tota la vista i, si no, el global. Amb tots dos, el global es veuria on l'HD diu sec.
 // La biblioteca d'Open-Meteo (lector .om en WebAssembly + workers) es baixa només el primer cop que s'activa.
 import { useCallback, useEffect, useMemo, useRef, useState, MutableRefObject } from 'react';
 import type { Map, MapSourceDataEvent } from 'mapbox-gl';
@@ -14,6 +16,7 @@ import { Z_LAYERS } from '../../utils/radarPhysics';
 import { loadSpatialLatest as loadLatest } from './spatialLatest';
 import type { ModelChain } from './usePlaceSeries';
 import {
+  HD_SPATIAL_DOMAIN,
   SURFACE_TEMP_OPACITY,
   TEMP_LEVEL_VARIABLE,
   nearestValidTime,
@@ -24,9 +27,23 @@ import {
   viewAreaDeg2,
   type SpatialLatest,
   type SurfaceTempModel,
+  type SurfaceTempModels,
   type TempLevel
 } from '../../utils/surfaceTemperature';
-import { sampleTemperature, type MapProbeSample, type TempLayerRef } from '../../utils/mapProbe';
+import {
+  RAIN_FINE_MAX_LAT_SPAN,
+  RAIN_FORECAST_OPACITY,
+  RAIN_FORECAST_VARIABLE,
+  rainForecastColorScale,
+  rainPeriodAt,
+  type RainForecastTheme
+} from '../../utils/rainForecast';
+import { sampleRain, sampleTemperature, type MapProbeSample, type TempLayerRef } from '../../utils/mapProbe';
+import { selectRegionalModel } from '../../constants/regionalModels';
+
+/** El que pinta la capa: un nivell de la temperatura o la pluja prevista. */
+export type ModelField = TempLevel | 'rain';
+const FIELD_VARIABLE: Record<ModelField, string> = { ...TEMP_LEVEL_VARIABLE, rain: RAIN_FORECAST_VARIABLE };
 
 type OmLib = typeof import('./openMeteoLayerLib');
 type OmAdapter = ReturnType<OmLib['addMapboxProtocolSupport']>;
@@ -46,7 +63,8 @@ const loadLib = () => {
           temperature_2m: scale,
           temperature: scale,
           [TEMP_LEVEL_VARIABLE.mid]: surfaceTempColorScale('mid'),
-          [TEMP_LEVEL_VARIABLE.upper]: surfaceTempColorScale('upper')
+          [TEMP_LEVEL_VARIABLE.upper]: surfaceTempColorScale('upper'),
+          [RAIN_FORECAST_VARIABLE]: rainForecastColorScale()
         }
       });
       return { om, adapter };
@@ -60,9 +78,16 @@ type Tier = 'global' | 'hd';
 const LAYER_PREFIX = 'sfc-temp-';
 // La zona llegida forma part de l'identificador: una capa només té dades de la zona que es veia quan es va crear. El
 // nivell, també: el mateix fitxer de l'ECMWF porta la de 2 m, la de 850 hPa i la de 500 hPa.
-const layerSuffixOf = (level: TempLevel, area: number) => `-${level}-a${area}`;
-const layerIdOf = (tier: Tier, level: TempLevel, domain: string, valid: string, area: number) =>
-  `${LAYER_PREFIX}${tier}-${domain}-${valid}${layerSuffixOf(level, area)}`;
+const layerSuffixOf = (look: string, area: number) => `-${look}-a${area}`;
+const layerIdOf = (tier: Tier, look: string, domain: string, valid: string, area: number) =>
+  `${LAYER_PREFIX}${tier}-${domain}-${valid}${layerSuffixOf(look, area)}`;
+
+/** L'hora d'un model per a un instant i, de la pluja, quantes hores porta el fitxer. */
+const timeOf = (field: ModelField, meta: SpatialLatest, atSec: number): { valid: string; hours: number | null } | null => {
+  if (field === 'rain') return rainPeriodAt(meta.valid_times, atSec);
+  const valid = nearestValidTime(meta.valid_times, atSec);
+  return valid ? { valid, hours: null } : null;
+};
 
 type Bounds = [west: number, south: number, east: number, north: number];
 // Marge al voltant de la vista que també es llegeix: un desplaçament petit no obliga a tornar a llegir.
@@ -100,6 +125,8 @@ export interface SurfaceTempStatus {
   label: string | null;
   /** Hora vàlida que es veu (segons). */
   validSec: number | null;
+  /** De la pluja, quantes hores abans de validSec cobreix; de la temperatura, null. */
+  hours: number | null;
 }
 
 export interface SurfaceTempLayer extends SurfaceTempStatus {
@@ -120,8 +147,10 @@ interface Params {
   lon: number;
   /** Fotograma del radar que es veu, o hora de la previsió (segons); null abans de tenir-ne: llavors, ara. */
   frameTimestamp: number | null;
-  /** A 2 m («surface»), a 850 hPa («mid») o a 500 hPa («upper»). */
-  level?: TempLevel;
+  /** La temperatura a 2 m («surface»), a 850 hPa («mid») o a 500 hPa («upper»), o la pluja prevista («rain»). */
+  level?: ModelField;
+  /** Colors de la pluja prevista, segons si el mapa és fosc o clar. */
+  rainTheme?: RainForecastTheme;
   /** Hores que es llegeixen per avançat un cop es veu la d'ara. */
   prefetchSecs?: ReadonlyArray<number>;
   /**
@@ -134,11 +163,11 @@ interface Params {
 /** El que se sap de la capa i de què és: en canviar d'hora o de nivell, fins que es torna a mirar, és d'abans. */
 interface LayerStatus extends SurfaceTempStatus { models: string; atSec: number | null }
 const sameStatus = (a: LayerStatus, b: LayerStatus) =>
-  a.state === b.state && a.label === b.label && a.validSec === b.validSec && a.models === b.models && a.atSec === b.atSec;
+  a.state === b.state && a.label === b.label && a.validSec === b.validSec && a.hours === b.hours && a.models === b.models && a.atSec === b.atSec;
 
-export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled, lat, lon, frameTimestamp, level = 'surface', prefetchSecs = NO_SECS, dropAbandoned = false }: Params): SurfaceTempLayer {
+export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled, lat, lon, frameTimestamp, level = 'surface', rainTheme = 'dark', prefetchSecs = NO_SECS, dropAbandoned = false }: Params): SurfaceTempLayer {
   // Estat de la capa mentre és activa (amb la capa apagada, sempre OFF_STATUS).
-  const [status, setStatusState] = useState<LayerStatus>({ state: 'loading', label: null, validSec: null, models: '', atSec: null });
+  const [status, setStatusState] = useState<LayerStatus>({ state: 'loading', label: null, validSec: null, hours: null, models: '', atSec: null });
   const setStatus = useCallback((next: LayerStatus) => setStatusState((prev) => (sameStatus(prev, next) ? prev : next)), []);
   // El model que pinta els colors amb aquesta vista (sense mirar si té l'hora).
   const [topDomain, setTopDomain] = useState<string | null>(null);
@@ -196,7 +225,7 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
       })
       .catch((e) => {
         console.warn('[Temperatura superfície] No s\'ha pogut carregar:', e);
-        if (!cancelled) setStatus({ state: 'error', label: null, validSec: null, models: key, atSec: null });
+        if (!cancelled) setStatus({ state: 'error', label: null, validSec: null, hours: null, models: key, atSec: null });
       });
     return () => { cancelled = true; };
   }, [enabled, models.key, models.value, setStatus]);
@@ -255,20 +284,22 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
     if (!map || !lib || !latest || latest.key !== models.key || !b || readArea === undefined || !styleReadyRef.current || !map.getLayer(Z_LAYERS.PIS_4B_OUTLINES)) return;
 
     const atSec = frameTimestamp ?? Date.now() / 1000;
-    const tiers = surfaceTempTiersFor(models.value, [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+    const isRain = level === 'rain';
+    const { hdCoversView: hdCovers, ...tiers } = tiersFor(level, models.value, lib.om, map, [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
     const metaOf = (model: SurfaceTempModel | null) => (model ? latest.byDomain[model.domain] ?? null : null);
-    const variable = TEMP_LEVEL_VARIABLE[level];
-    const layerSuffix = layerSuffixOf(level, readArea);
-    const hdCoversView = tiers.hd !== null && metaOf(tiers.hd) !== null && viewInsideDomain(lib.om, tiers.hd.domain, map);
+    const variable = FIELD_VARIABLE[level];
+    const look = isRain ? `rain-${rainTheme}` : level;
+    const layerSuffix = layerSuffixOf(look, readArea);
+    const hdCoversView = hdCovers && metaOf(tiers.hd) !== null;
 
     // Què toca veure a cada nivell (null: res).
-    const wanted: Record<Tier, { model: SurfaceTempModel; layerId: string; url: string; valid: string } | null> = { global: null, hd: null };
+    const wanted: Record<Tier, { model: SurfaceTempModel; layerId: string; url: string; valid: string; hours: number | null } | null> = { global: null, hd: null };
     const pick = (tier: Tier, model: SurfaceTempModel | null) => {
       const meta = metaOf(model);
       if (!model || !meta) return;
-      const valid = nearestValidTime(meta.valid_times, atSec);
-      if (!valid) return;
-      wanted[tier] = { model, layerId: layerIdOf(tier, level, model.domain, valid, readArea), url: spatialFileUrl(model.domain, meta.reference_time, valid), valid };
+      const time = timeOf(level, meta, atSec);
+      if (!time) return;
+      wanted[tier] = { model, layerId: layerIdOf(tier, look, model.domain, time.valid, readArea), url: spatialFileUrl(model.domain, meta.reference_time, time.valid), ...time };
     };
     pick('hd', tiers.hd);
     if (!hdCoversView || !wanted.hd) {
@@ -322,7 +353,7 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
     };
 
     const show = (tier: Tier, layerId: string) => {
-      map.setPaintProperty(layerId, 'raster-opacity', SURFACE_TEMP_OPACITY);
+      map.setPaintProperty(layerId, 'raster-opacity', isRain ? RAIN_FORECAST_OPACITY : SURFACE_TEMP_OPACITY);
       const previous = shownRef.current[tier];
       shownRef.current[tier] = layerId;
       if (previous && previous !== layerId && map.getLayer(previous)) map.setPaintProperty(previous, 'raster-opacity', 0.000001);
@@ -333,12 +364,16 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
       const top = wanted.hd ?? wanted.global;
       const of = { models: models.key, atSec: frameTimestamp };
       if (!top) {
-        setStatus({ state: 'error', label: null, validSec: null, ...of });
+        setStatus({ state: 'error', label: null, validSec: null, hours: null, ...of });
         return;
       }
       const tier: Tier = wanted.hd ? 'hd' : 'global';
       const ready = shownRef.current[tier] === top.layerId && isReady(top.layerId);
-      setStatus({ state: ready ? 'ready' : 'loading', label: top.model.label, validSec: Date.parse(top.valid) / 1000, ...of });
+      // Mentre es llegeix una altra hora de pluja, el model i les hores que es diuen són els de la que encara es veu.
+      const seen = isRain && !ready ? layerMetaRef.current.get(shownRef.current.hd ?? shownRef.current.global ?? '') : undefined;
+      const said = seen ? { label: seen.label, validSec: seen.validSec, hours: seen.hours ?? null }
+        : { label: top.model.label, validSec: Date.parse(top.valid) / 1000, hours: top.hours };
+      setStatus({ state: ready ? 'ready' : 'loading', ...said, ...of });
     };
 
     // Les hores per on s'ha passat i que encara es llegien: sense la capa, la biblioteca en cancel·la la lectura. Si no,
@@ -358,7 +393,7 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
     // nou. El nivell nou surt a mesura que arriba, com en encendre la capa.
     (['global', 'hd'] as Tier[]).forEach((tier) => {
       const shown = shownRef.current[tier];
-      if (!shown || layerMetaRef.current.get(shown)?.level === level) return;
+      if (!shown || layerMetaRef.current.get(shown)?.look === look) return;
       if (map.getLayer(shown)) map.setPaintProperty(shown, 'raster-opacity', 0.000001);
       shownRef.current[tier] = null;
     });
@@ -368,9 +403,12 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
       if (!w) return;
       if (!map.getLayer(w.layerId)) {
         try {
-          const omUrl = `om://${w.url}?variable=${variable}`;
+          // La pluja dels fitxers és la suma de les hores que porta cada un: amb delta_time_hours, la biblioteca en fa mm/h.
+          const omUrl = `om://${w.url}?variable=${variable}${w.hours !== null ? `&delta_time_hours=${w.hours}&dark=${rainTheme === 'dark'}` : ''}`;
           map.addSource(sourceIdOf(w.layerId), lib.adapter.createRasterSource(omUrl, { tileSize: 512 }) as unknown as Parameters<Map['addSource']>[1]);
-          layerMetaRef.current.set(w.layerId, { omUrl, label: w.model.label, validSec: Date.parse(w.valid) / 1000, level });
+          layerMetaRef.current.set(w.layerId, {
+            omUrl, label: w.model.label, validSec: Date.parse(w.valid) / 1000, look, ...(level !== 'rain' ? { level } : { hours: w.hours ?? 1 })
+          });
           // L'HD just sota les línies de costa; el global, sota la primera capa HD que hi hagi.
           const firstHd = tier === 'global' ? liveRef.current.hd.find((id) => map.getLayer(id)) : undefined;
           map.addLayer({
@@ -385,7 +423,10 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
           return;
         }
       }
-      if (shownRef.current[tier] !== w.layerId && (isReady(w.layerId) || !shownRef.current[tier])) show(tier, w.layerId);
+      // Amb el mapa buit, la capa surt a mesura que arriba. La pluja, no si encara es veu la de l'altre model: serien dues hores
+      // barrejades.
+      const nothingShown = !shownRef.current[tier] && !(isRain && shownRef.current[tier === 'hd' ? 'global' : 'hd']);
+      if (shownRef.current[tier] !== w.layerId && (isReady(w.layerId) || nothingShown)) show(tier, w.layerId);
     });
     hideUnwanted();
     // També les que ja s'havien vist: si la que es vol triga, no passen per show(), que és qui en posa el límit.
@@ -411,7 +452,7 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
       map.off('sourcedata', onData);
       map.off('idle', onIdle);
     };
-  }, [enabled, latest, libReady, frameTimestamp, viewVersion, webglKey, models.key, models.value, level, dropAbandoned, mapRef, styleReadyRef, setStatus]);
+  }, [enabled, latest, libReady, frameTimestamp, viewVersion, webglKey, models.key, models.value, level, rainTheme, dropAbandoned, mapRef, styleReadyRef, setStatus]);
 
   // 4. Els blocs dels fitxers, a la memòria de la biblioteca. De l'hora que es demana, tots de cop (la capa els demana de deu
   //    en deu i no se'n podrien ajuntar gaires, vegeu omRangeFetch.ts). I, un cop es veu, de les hores següents: en
@@ -438,8 +479,7 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
       return;
     }
     const view: Bounds = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
-    const tiers = surfaceTempTiersFor(models.value, view);
-    const hdCoversView = tiers.hd !== null && viewInsideDomain(lib.om, tiers.hd.domain, map);
+    const { hdCoversView, ...tiers } = tiersFor(level, models.value, lib.om, map, view);
     const done = prefetchedRef.current;
     const { omFileReader } = lib.om.getProtocolInstance(lib.om.appOmProtocolSettings);
     // La zona que llegiran les capes: la nostra, que la biblioteca eixampla fins a la quadrícula de rajoles
@@ -448,7 +488,7 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
     type FileRead = { key: string; url: string; ranges: ReturnType<OmLib['getRanges']> };
     const fileOf = (model: SurfaceTempModel | null, sec: number): FileRead | null => {
       const meta = model && latest.byDomain[model.domain];
-      const valid = meta ? nearestValidTime(meta.valid_times, sec) : null;
+      const valid = meta ? timeOf(level, meta, sec)?.valid : null;
       const grid = model && lib.om.domainOptions.find((d) => d.value === model.domain)?.grid;
       if (!model || !meta || !valid || !grid) return null;
       const url = spatialFileUrl(model.domain, meta.reference_time, valid);
@@ -462,7 +502,7 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
       if (reading.has(key)) return;
       const controller = new AbortController();
       reading.set(key, controller);
-      omFileReader.prefetchVariable(url, TEMP_LEVEL_VARIABLE[level], ranges, controller.signal)
+      omFileReader.prefetchVariable(url, FIELD_VARIABLE[level], ranges, controller.signal)
         .then(() => {
           done.add(key);
           while (done.size > MAX_PREFETCHED) done.delete(done.values().next().value as string);
@@ -491,7 +531,8 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
       .map((tier) => shownRef.current[tier])
       .map((id) => (id ? layerMetaRef.current.get(id) : undefined))
       .filter((m): m is TempLayerRef => m !== undefined);
-    return sampleTemperature(layers, (omUrl) => lib.om.getValueFromLatLong(pLat, pLon, omUrl));
+    const read = (omUrl: string) => lib.om.getValueFromLatLong(pLat, pLon, omUrl);
+    return layers[0]?.hours !== undefined ? sampleRain(layers, read) : sampleTemperature(layers, read);
   }, []);
 
   const chain = useMemo<ModelChain | null>(() => {
@@ -500,24 +541,63 @@ export function useSurfaceTemperature({ mapRef, styleReadyRef, webglKey, enabled
     return enabled && topDomain && domains.includes(topDomain) ? { domains, from: topDomain } : null;
   }, [enabled, topDomain, models.value]);
 
-  const { state, label, validSec } = enabled ? status : OFF_STATUS;
+  const { state, label, validSec, hours } = enabled ? status : OFF_STATUS;
   const readyAtSec = isReady ? frameTimestamp : null;
-  return useMemo(() => ({ state, label, validSec, readyAtSec, chain, sampleAt }), [state, label, validSec, readyAtSec, chain, sampleAt]);
+  return useMemo(() => ({ state, label, validSec, hours, readyAtSec, chain, sampleAt }), [state, label, validSec, hours, readyAtSec, chain, sampleAt]);
 }
 
-const OFF_STATUS: SurfaceTempStatus = { state: 'off', label: null, validSec: null };
+const OFF_STATUS: SurfaceTempStatus = { state: 'off', label: null, validSec: null, hours: null };
 
 // Models per al lloc consultat i el nivell, amb una clau estable perquè els efectes no es tornin a executar a cada
 // render.
 const modelsCache = new globalThis.Map<string, ReturnType<typeof surfaceTempModelsFor>>();
-function surfaceTempModelsKey(lat: number, lon: number, level: TempLevel) {
+function surfaceTempModelsKey(lat: number, lon: number, level: ModelField) {
   const key = `${level}|${lat.toFixed(3)},${lon.toFixed(3)}`;
   let value = modelsCache.get(key);
   if (!value) {
-    value = surfaceTempModelsFor(lat, lon, level);
+    // La pluja, dels mateixos models que la temperatura a 2 m.
+    value = surfaceTempModelsFor(lat, lon, level === 'rain' ? 'surface' : level);
     modelsCache.set(key, value);
   }
   return { key, value };
+}
+
+/** Quins models es dibuixen amb aquesta vista i si l'HD la cobreix tota. De la pluja, l'HD només si la cobreix. */
+function tiersFor(level: ModelField, models: SurfaceTempModels, om: OmLib, map: Map, view: Bounds) {
+  const tiers = surfaceTempTiersFor(models, view);
+  if (level !== 'rain') return { ...tiers, hdCoversView: tiers.hd !== null && viewInsideDomain(om, tiers.hd.domain, map) };
+  // I només on l'app també el fa servir: a tocar de la vora del domini, un HD queda massa sec (l'AROME HD a Galícia).
+  const center = selectRegionalModel((view[1] + view[3]) / 2, (view[0] + view[2]) / 2);
+  const hd = tiers.hd && center && HD_SPATIAL_DOMAIN[center.id] === tiers.hd.domain && viewInsideOutline(om, tiers.hd.domain, view) ? tiers.hd : null;
+  return { global: view[3] - view[1] <= RAIN_FINE_MAX_LAT_SPAN ? models.global : models.coarse, hd, hdCoversView: hd !== null };
+}
+
+// Contorn de cada domini (lon, lat), també dels que no van per paral·lels i meridians: el dona la biblioteca.
+const outlines = new globalThis.Map<string, Array<[number, number]>>();
+function outlineOf(om: OmLib, domain: string): Array<[number, number]> {
+  let ring = outlines.get(domain);
+  if (!ring) {
+    const found = om.domainOptions.find((o) => o.value === domain);
+    ring = found ? om.getDomainBoundary(found) : [];
+    outlines.set(domain, ring);
+  }
+  return ring;
+}
+const insideRing = (ring: ReadonlyArray<readonly [number, number]>, lon: number, lat: number): boolean => {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+};
+/** Les cantonades de la vista i el mig de cada costat són dins del domini. */
+function viewInsideOutline(om: OmLib, domain: string, [w, s, e, n]: Bounds): boolean {
+  const ring = outlineOf(om, domain);
+  const x = (w + e) / 2;
+  const y = (s + n) / 2;
+  return ring.length > 3 && ([[w, s], [x, s], [e, s], [e, y], [e, n], [x, n], [w, n], [w, y]] as const).every(([lon, lat]) => insideRing(ring, lon, lat));
 }
 
 // L'HD cobreix tota la vista? Només ho sabem dir per a les graelles regulars (lat/lon); per a la resta, no, i
