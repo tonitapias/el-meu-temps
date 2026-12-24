@@ -30,6 +30,7 @@ import {
 } from './widgets';
 
 const NO_FULL_ROW: readonly DetailWidgetId[] = [];
+const NO_PLACEMENT: Partial<Record<DetailWidgetId, string>> = {};
 const DEFAULT_GRID_CLASS = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 pb-20 grid-flow-dense';
 
 // onIntent: el dit toca o el focus arriba a la targeta, abans del clic; serveix per precarregar el modal.
@@ -37,13 +38,14 @@ const DEFAULT_GRID_CLASS = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4
 // neu, que només surt de vegades i sempre queda l'última: sense això a PC es quedava sola en 1 de 4 columnes (i en 1 de 2
 // a tauleta).
 // `col-span-full` (de la primera a l'última columna) val per a qualsevol graella, també la de 3 de les pestanyes.
+// placement: el lloc de la targeta al PC (utils/detailLayout.ts); a partir de 1280 px mana sobre cols i fullRow.
 // label: nom accessible del botó ("Vent 6 km/h SO · Detall", utils/detailCardLabel.ts). Sense nom, el lector de pantalla
 // llegia tot el contingut de la targeta barrejat ("VENT 239° SO N S O E VENT FLUIXET 6 KM/H…").
-interface WidgetCardProps { children: React.ReactNode; label: string; cols?: number; fullRow?: boolean; onClick?: () => void; onIntent?: () => void; }
+interface WidgetCardProps { children: React.ReactNode; label: string; cols?: number; fullRow?: boolean; placement?: string; onClick?: () => void; onIntent?: () => void; }
 
-const WidgetCard = ({ children, label, cols = 1, fullRow = false, onClick, onIntent }: WidgetCardProps) => (
+const WidgetCard = ({ children, label, cols = 1, fullRow = false, placement = '', onClick, onIntent }: WidgetCardProps) => (
   <div
-    className={`${fullRow ? 'col-span-full' : `col-span-1 ${cols === 2 ? 'md:col-span-2' : ''}`} h-full flex flex-col duration-700 rounded-2xl overflow-hidden bg-white/5 border border-white/10 shadow-lg ${onClick ? 'cursor-pointer transition-colors hover:border-white/20 hover:bg-white/[0.07] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60' : ''}`}
+    className={`${fullRow ? 'col-span-full' : `col-span-1 ${cols === 2 ? 'md:col-span-2' : ''}`} ${placement} h-full flex flex-col duration-700 rounded-2xl overflow-hidden bg-white/5 border border-white/10 shadow-lg ${onClick ? 'cursor-pointer transition-colors hover:border-white/20 hover:bg-white/[0.07] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60' : ''}`}
     onClick={onClick}
     onPointerDown={onIntent}
     onFocus={onIntent}
@@ -88,9 +90,11 @@ export interface DetailWidgetsGridProps {
   className?: string;
   /** Els que ocupen tota la fila, a més de la temperatura i la cota de neu (la pestanya Detall els tria: DetailSections). */
   fullRowIds?: readonly DetailWidgetId[];
+  /** El lloc de cada targeta al PC, si la graella hi canvia (DetailSections). */
+  placement?: Partial<Record<DetailWidgetId, string>>;
 }
 
-export default function DetailWidgetsGrid({ weatherData, aqiData, aqiPending = false, lang, unit, freezingLevel, snowInversion = false, chartDataFull, onShowStormModal, onShowAqiModal, onShowUvModal, onShowPressureModal, onShowComfortModal, onShowVisibilityModal, onShowCloudLayersModal, onShowSnowLevelModal, onShowWindModal, onShowTemperatureModal, effectiveCode = null, ids = ALL_DETAIL_WIDGETS, className = DEFAULT_GRID_CLASS, fullRowIds = NO_FULL_ROW }: DetailWidgetsGridProps) {
+export default function DetailWidgetsGrid({ weatherData, aqiData, aqiPending = false, lang, unit, freezingLevel, snowInversion = false, chartDataFull, onShowStormModal, onShowAqiModal, onShowUvModal, onShowPressureModal, onShowComfortModal, onShowVisibilityModal, onShowCloudLayersModal, onShowSnowLevelModal, onShowWindModal, onShowTemperatureModal, effectiveCode = null, ids = ALL_DETAIL_WIDGETS, className = DEFAULT_GRID_CLASS, fullRowIds = NO_FULL_ROW, placement = NO_PLACEMENT }: DetailWidgetsGridProps) {
   const { current } = weatherData;
   // Els valors d'ara, en un sol lloc: els mateixos que llegeixen la llista compacta i la regla de què destaca.
   const r = useMemo(
@@ -109,7 +113,7 @@ export default function DetailWidgetsGrid({ weatherData, aqiData, aqiPending = f
   if (!current) return null;
 
   const cardLabel = (id: DetailRowId) => buildDetailCardLabel(detailCardInput(id, r, unit), lang);
-  const isFullRow = (id: DetailWidgetId) => fullRowIds.includes(id);
+  const place = (id: DetailWidgetId) => ({ fullRow: fullRowIds.includes(id), placement: placement[id] });
 
   const renderWidget = (id: DetailWidgetId): React.ReactNode => {
     switch (id) {
@@ -122,7 +126,7 @@ export default function DetailWidgetsGrid({ weatherData, aqiData, aqiPending = f
         );
       case 'wind':
         return (
-          <WidgetCard key={id} fullRow={isFullRow(id)} onClick={onShowWindModal} label={cardLabel(id)}>
+          <WidgetCard key={id} {...place(id)} onClick={onShowWindModal} label={cardLabel(id)}>
               <CompassGauge
                 degrees={r.windDegrees}
                 speed={r.windKmh}
@@ -134,25 +138,25 @@ export default function DetailWidgetsGrid({ weatherData, aqiData, aqiPending = f
         );
       case 'uv':
         return (
-          <WidgetCard key={id} fullRow={isFullRow(id)} onClick={onShowUvModal} label={cardLabel(id)}>
+          <WidgetCard key={id} {...place(id)} onClick={onShowUvModal} label={cardLabel(id)}>
               <UVIndexWidget uvIndex={r.uvIndex} lang={lang} />
           </WidgetCard>
         );
       case 'visibility':
         return (
-          <WidgetCard key={id} fullRow={isFullRow(id)} onClick={onShowVisibilityModal} label={cardLabel(id)}>
+          <WidgetCard key={id} {...place(id)} onClick={onShowVisibilityModal} label={cardLabel(id)}>
               <VisibilityWidget visibility={r.visibility.meters} bound={r.visibility.bound} lang={lang} />
           </WidgetCard>
         );
       case 'cloudLayers':
         return (
-          <WidgetCard key={id} fullRow={isFullRow(id)} onClick={onShowCloudLayersModal} label={cardLabel(id)}>
+          <WidgetCard key={id} {...place(id)} onClick={onShowCloudLayersModal} label={cardLabel(id)}>
               <CloudLayersWidget low={r.cloudLow} mid={r.cloudMid} high={r.cloudHigh} lang={lang} />
           </WidgetCard>
         );
       case 'pressure':
         return (
-          <WidgetCard key={id} fullRow={isFullRow(id)} onClick={onShowPressureModal} label={cardLabel(id)}>
+          <WidgetCard key={id} {...place(id)} onClick={onShowPressureModal} label={cardLabel(id)}>
               <CircularGauge
                   // Gauge, la mateixa icona que el modal de Pressió (abans AlertOctagon, que semblava un avís).
                   icon={<Gauge className="w-5 h-5 text-indigo-400"/>}
@@ -168,7 +172,7 @@ export default function DetailWidgetsGrid({ weatherData, aqiData, aqiPending = f
         );
       case 'dewPoint':
         return (
-          <WidgetCard key={id} fullRow={isFullRow(id)} onClick={onShowComfortModal} label={cardLabel(id)}>
+          <WidgetCard key={id} {...place(id)} onClick={onShowComfortModal} label={cardLabel(id)}>
               {/* Risc Zero Aplicat: Evitem el "?? 0" en l'humitat i confiem en el tipatge natiu undefined */}
               <DewPointWidget
                   value={r.dewPoint}
@@ -179,20 +183,20 @@ export default function DetailWidgetsGrid({ weatherData, aqiData, aqiPending = f
         );
       case 'cape':
         return (
-          <WidgetCard key={id} fullRow={isFullRow(id)} onClick={onShowStormModal} label={cardLabel(id)}>
+          <WidgetCard key={id} {...place(id)} onClick={onShowStormModal} label={cardLabel(id)}>
               <CapeWidget capeData={r.capeSeries} currentHourIndex={r.hourIndex} lang={lang} />
           </WidgetCard>
         );
       case 'aqi':
         return (
-          <WidgetCard key={id} cols={2} fullRow={isFullRow(id)} onClick={onShowAqiModal} label={cardLabel(id)}>
+          <WidgetCard key={id} cols={2} {...place(id)} onClick={onShowAqiModal} label={cardLabel(id)}>
               <AqiWidget data={r.aqiCurrent} lang={lang} pending={aqiPending} />
           </WidgetCard>
         );
       case 'snowLevel':
         if (!r.showSnowLevel || freezingLevel === null) return null;
         return (
-          <WidgetCard key={id} fullRow onClick={onShowSnowLevelModal} label={cardLabel(id)}>
+          <WidgetCard key={id} fullRow placement={placement[id]} onClick={onShowSnowLevelModal} label={cardLabel(id)}>
               <SnowLevelWidget
                   freezingLevel={freezingLevel}
                   snowInversion={snowInversion}

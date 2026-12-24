@@ -68,6 +68,18 @@ describe('DetailSections', () => {
     expect(screen.getByRole('button', { name: /^Risc de tempesta/ }).className).not.toContain('col-span-full');
   });
 
+  it('al PC, la llista va al costat amb una fila de targetes i, amb més, a sota en dues columnes', () => {
+    const listOf = () => screen.getByRole('region', { name: 'La resta' });
+    show(weather({ wind_gusts_10m: 65 }, 2050));
+    expect(listOf().parentElement?.className).toContain('xl:grid-cols-[');
+    expect(within(listOf()).getByRole('list').className).not.toContain('xl:grid-cols-2');
+    cleanup();
+    show(weather({ wind_gusts_10m: 65 }, 2050), { aqi: 78 });
+    expect(listOf().parentElement?.className).not.toContain('xl:grid');
+    expect(within(listOf()).getByRole('list').className).toContain('xl:grid-cols-2');
+    expect(screen.getByRole('button', { name: /^Qualitat/ }).className).toContain('xl:col-span-6');
+  });
+
   it('cada fila obre el modal del seu giny', () => {
     const on = show(weather());
     for (const li of screen.getAllByRole('listitem')) fireEvent.click(within(li).getByRole('button'));
