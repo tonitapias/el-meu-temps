@@ -61,6 +61,9 @@ export const TemperatureWidget = ({ weatherData, unit, lang }: TemperatureWidget
     );
     const trend = classifyTemperatureTrend(summary.trend3h);
     const trendDelta = summary.trend3h !== null ? Math.round(toUserTempDelta(summary.trend3h, unit)) : null;
+    // Per sota de 360 px, «Bajando · -2° en 3 h» no hi cap al costat del títol: s'hi amaga la paraula, que la fletxa i
+    // el signe ja diuen.
+    const showsDelta = trend !== 'steady' && trendDelta !== null;
 
     const show = (c: number | null) => {
         const v = formatTemp(c, unit);
@@ -115,7 +118,12 @@ export const TemperatureWidget = ({ weatherData, unit, lang }: TemperatureWidget
                     <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md border bg-black/40 shrink-0 ${trend === 'rising' ? 'border-orange-400/25' : trend === 'falling' ? 'border-sky-400/25' : 'border-white/10'}`}>
                         {trend === 'rising' ? <TrendingUp className="w-3 h-3 text-orange-300" /> : trend === 'falling' ? <TrendingDown className="w-3 h-3 text-sky-300" /> : <Minus className="w-3 h-3 text-slate-400" />}
                         <span className={`text-[10px] font-mono font-bold tabular-nums ${trend === 'rising' ? 'text-orange-100' : trend === 'falling' ? 'text-sky-100' : 'text-slate-300'}`}>
-                            {t[trend]}{trend !== 'steady' && trendDelta !== null ? ` · ${trendDelta > 0 ? '+' : ''}${trendDelta}° ${t.in3h}` : ''}
+                            {showsDelta ? (
+                                <>
+                                    <span className="hidden min-[360px]:inline">{t[trend]} · </span>
+                                    {trendDelta > 0 ? '+' : ''}{trendDelta}° {t.in3h}
+                                </>
+                            ) : t[trend]}
                         </span>
                     </div>
                 )}
