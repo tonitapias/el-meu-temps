@@ -1,8 +1,24 @@
 # Registre de canvis
 
-Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.91.0...v3.92.0](https://github.com/tonitapias/meteoai/compare/v3.91.0...v3.92.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
+Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.92.0...v3.93.0](https://github.com/tonitapias/meteoai/compare/v3.92.0...v3.93.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
 
 Les seccions «Millores publicades entre la vX i la vY» recullen el que es va publicar sense canviar de versió. Les de la v3.26.0 i la v3.9.9, al final, són les notes de les primeres *releases*, tal com es van escriure.
+
+## 🧭 Novetats de la v3.93.0: un menú de capes més senzill
+
+- **Menys coses a triar d'entrada.** El menú de capes del radar s'obre amb nou opcions, que hi caben sense lliscar també en un mòbil petit: Pluja, Llamps i Isobares a sobre del mapa, i Cap, Núvols o Temperatura de fons.
+- **En altura.** Les Masses d'aire, la temperatura a 850 i a 500 hPa i les Isohipses són ara en un bloc plegat al final del menú. S'obre amb un toc i, plegat, diu què hi tens triat.
+- **Un sol «Núvols».** Es tria **Infraroig**, que deixa veure el mapa, o **Color**, com una foto. «Núvols HD» ja no hi és: l'app posa sola el satèl·lit que veu millor la zona (Meteosat, GOES o Himawari) i en canvia en moure el mapa, sense que la càmera salti. Si hi tenies els Núvols HD, s'obre amb els Núvols.
+- **Les hores, sempre amb els mateixos noms.** El selector de baix a la dreta diu **Ara · 24 h · 6 dies**; abans, el primer botó era «Radar» o «2 h» segons la capa.
+- **24 h, també amb els núvols en infraroig.** Fins ara calien els Núvols HD o les Masses d'aire. Amb els Núvols, on no arriba cap satèl·lit (l'Índia, l'Àrtic) el botó no hi surt.
+- **De la temperatura a la pluja, a 6 dies.** Amb la temperatura prevista al mapa, tocar la Pluja hi posa la pluja prevista.
+- **El número del botó de capes** compta el mateix que la pestanya Meteo. L'estil de mapa «Satèl·lit» es diu ara **Terra**, perquè no es confongui amb els núvols.
+- **En un portàtil,** el menú ja no tapa el selector d'hores.
+- Als quatre idiomes.
+
+## 🛠️ Millores publicades entre la v3.92.0 i la v3.93.0
+
+- **L'anell de l'índex UV,** a Detall, ja s'omple segons el valor. Sortia gairebé ple amb qualsevol xifra, també de nit.
 
 ## 🌧️ Novetats de la v3.92.0: la pluja prevista al mapa, a 6 dies
 
