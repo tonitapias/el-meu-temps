@@ -40,6 +40,8 @@ export const UVIndexWidget: React.FC<UVIndexWidgetProps> = ({ uvIndex, lang = 'c
   
   const fillPercentage = isDataMissing ? 0 : (clampedUV / maxGaugeUV);
   const strokeDashoffset = GAUGE_LENGTH - (fillPercentage * GAUGE_LENGTH);
+  // A «0,0» (de nit) no hi ha res a pintar: amb les puntes rodones, un traç de llargada zero encara deixa un punt.
+  const isRingEmpty = isDataMissing || clampedUV < 0.05;
 
 
   return (
@@ -88,11 +90,13 @@ export const UVIndexWidget: React.FC<UVIndexWidgetProps> = ({ uvIndex, lang = 'c
             <circle 
               cx="50" cy="50" r={RADIUS}
               fill="none" 
-              className={`transition-all duration-1000 ease-out ${isDataMissing ? 'text-transparent' : category.color}`}
+              data-testid="uv-ring"
+              className={`transition-all duration-1000 ease-out ${isRingEmpty ? 'text-transparent' : category.color}`}
               stroke="currentColor"
               strokeWidth="7" 
               strokeLinecap="round"
-              strokeDasharray={`${GAUGE_LENGTH} ${GAP_LENGTH}`}
+              // El buit fa tota la volta: amb només el quart de sota, el traç es repetia i l'anell sempre semblava ple.
+              strokeDasharray={`${GAUGE_LENGTH} ${CIRCUMFERENCE}`}
               strokeDashoffset={strokeDashoffset}
               style={{ filter: !isDataMissing && safeUV > 3 ? 'drop-shadow(0px 0px 6px currentColor)' : 'none' }}
             />
