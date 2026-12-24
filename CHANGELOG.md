@@ -4,6 +4,11 @@ Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. 
 
 Les seccions «Millores publicades entre la vX i la vY» recullen el que es va publicar sense canviar de versió. Les de la v3.26.0 i la v3.9.9, al final, són les notes de les primeres *releases*, tal com es van escriure.
 
+## 🛠️ Millores publicades després de la v3.94.0
+
+- **Sense buits al Detall, en un ordinador.** Quan destacaven moltes lectures, la llista de la dreta s'acabava molt abans que les targetes i deixava un forat a sota. Ara va al costat, fins a baix, mentre les targetes fan una sola fila. Si en fan més, tot va a l'amplada sencera: la temperatura, les targetes en files plenes i «La resta» en dues columnes.
+- **La tendència de la temperatura, als mòbils estrets.** Per sota de 360 px, l'etiqueta «Baixant · -2° en 3 h» sortia de la capçalera de la targeta, en els quatre idiomes. Ara hi diu «-2° en 3 h», i la fletxa indica si puja o baixa.
+
 ## 🔎 Novetats de la v3.94.0: el Detall diu què destaca ara
 
 - **Destaca ara.** La pestanya Detall posa a dalt, amb la targeta sencera, només les lectures que surten del normal: vent fort, boira, aire dolent, risc de tempesta, neu a prop… La temperatura és sempre la primera.
