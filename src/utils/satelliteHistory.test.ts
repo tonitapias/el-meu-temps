@@ -20,12 +20,12 @@ const timelines = {
 };
 
 describe('capes amb 24 hores', () => {
-  it('els satèl·lits HD i les Masses d\'aire; ni els «Núvols», ni la temperatura, ni cap', () => {
+  it('els «Núvols», en color o en infraroig, i les Masses d\'aire; ni la temperatura, ni cap', () => {
     expect(hasSatelliteHistory({ ...NONE, hdMeteosat: true })).toBe(true);
     expect(hasSatelliteHistory({ ...NONE, hdGoes: true })).toBe(true);
     expect(hasSatelliteHistory({ ...NONE, airmass: true })).toBe(true);
     expect(hasSatelliteHistory({ ...NONE, airmass: true, airmassSurface: true })).toBe(false);
-    expect(hasSatelliteHistory({ ...NONE, satIR: true })).toBe(false);
+    expect(hasSatelliteHistory({ ...NONE, satIR: true })).toBe(true);
     expect(hasSatelliteHistory(NONE)).toBe(false);
   });
 
@@ -54,7 +54,7 @@ describe('satelliteTrackOf', () => {
     expect(satelliteTrackOf({ ...NONE, airmass: true }, timelines, 'ring')).toMatchObject({ variant: 'airmassRing', latest: at('2026-12-23T12:00:00Z') });
   });
 
-  it('null mentre no se sap l\'última imatge, o amb una capa sense 24 hores', () => {
+  it('null mentre no se sap l\'última imatge, o amb l\'IR global, que no en té de tan enrere', () => {
     const pending = { ...timelines, meteosat: { status: 'pending' as const, timeline: null, nowSec: 0 } };
     expect(satelliteTrackOf({ ...NONE, hdMeteosat: true }, pending, 'msg')).toBeNull();
     expect(satelliteTrackOf({ ...NONE, satIR: true }, timelines, 'msg')).toBeNull();

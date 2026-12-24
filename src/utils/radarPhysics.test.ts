@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 // @ts-expect-error — mòdul intern de mapbox-gl sense declaració de tipus per a aquesta ruta
 import { featureFilter } from 'mapbox-gl/dist/style-spec/index.es.js';
-import { airmassRestSlot, seesAirmassRest, computeAirmassSlot, airmassSourceForPoint, AirmassLatestSchema, HD_VARIANTS, computeMeteosatSlot, computeGibsSlot, computeLightningSlots, computeAmericasLightningSlots, GibsTimelineSchema, HdTimelineSchema, HD_BOUNDS, LightningLatestSchema, getNasaFiresWmsUrl, hdAgencyForPoint, getCloudSource, radarOpeningZoom, tempLevelOf, pressureTempMaxZoom, hasUpperTemperature, withCloudSatellite, globalCloudTilePath, isMeteosatOnlyView, COUNTRY_OUTLINE_FILTER } from './radarPhysics';
+import { airmassRestSlot, seesAirmassRest, computeAirmassSlot, airmassSourceForPoint, AirmassLatestSchema, HD_VARIANTS, computeMeteosatSlot, computeGibsSlot, computeLightningSlots, computeAmericasLightningSlots, GibsTimelineSchema, HdTimelineSchema, HD_BOUNDS, LightningLatestSchema, getNasaFiresWmsUrl, hdAgencyForPoint, getCloudSource, radarOpeningZoom, tempLevelOf, pressureTempMaxZoom, hasUpperTemperature, withCloudSatellite, withHdAgency, hdCoversPoint, globalCloudTilePath, isMeteosatOnlyView, COUNTRY_OUTLINE_FILTER } from './radarPhysics';
+import { DEFAULT_OVERLAYS } from './radarLayerPrefs';
 
 // Franges de la capa HD: Meteosat amb hores pròpies (MTG cada 10 min, MSG de
 // reserva cada 15) i GOES/Himawari amb les franges de GIBS (cada 10 min).
@@ -270,6 +271,29 @@ describe('withCloudSatellite', () => {
   });
   it("si l'usuari no té els núvols globals, no hi fa res", () => {
     for (const o of [base, { ...base, hdGoes: true }, { ...base, airmass: true }]) expect(withCloudSatellite(o, 'meteosat')).toBe(o);
+  });
+});
+
+describe('withHdAgency: els «Núvols» en color, del satèl·lit que veu millor on mira el mapa', () => {
+  const base = { ...DEFAULT_OVERLAYS, satIR: false };
+  const at = (lat: number, lon: number) => {
+    const nearest = hdAgencyForPoint(lat, lon);
+    return { nearest, covered: hdCoversPoint(nearest, lat, lon) };
+  };
+
+  it('canvia de satèl·lit, i la resta de capes es queda igual', () => {
+    const colour = { ...base, hdMeteosat: true };
+    expect(withHdAgency(colour, at(41.4, 2.2))).toBe(colour);
+    expect(withHdAgency(colour, at(40.7, -74))).toEqual({ ...base, hdGoes: true });
+    expect(withHdAgency(colour, at(35.7, 139.7))).toEqual({ ...base, hdHimawari: true });
+  });
+
+  it("on no n'arriba cap (l'Índia, l'Àrtic), l'IR global", () => {
+    for (const [lat, lon] of [[21.1, 79.1], [78.2, 15.6]]) expect(withHdAgency({ ...base, hdHimawari: true }, at(lat, lon))).toEqual({ ...base, satIR: true });
+  });
+
+  it('sense els núvols en color, res no canvia', () => {
+    for (const o of [base, { ...base, satIR: true }, { ...base, airmass: true }]) expect(withHdAgency(o, at(40.7, -74))).toBe(o);
   });
 });
 

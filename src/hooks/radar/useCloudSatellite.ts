@@ -4,7 +4,7 @@
 //   10 min. L'IR global fa quadres de 6 × 8 km sobre Catalunya, que al zoom del radar es veien, i és d'hora en hora.
 // - L'IR global de LibreWXR a la resta del món, i també si Meteosat no hi és.
 // Si l'IR global tampoc hi és, el satèl·lit HD més proper a on mira el mapa (GOES i Himawari inclosos), de reserva.
-// També diu si l'IR global es dibuixa: amb els «Núvols HD» va a sota del satèl·lit triat, per a on no arriba.
+// També diu si l'IR global es dibuixa: amb els «Núvols» en color va a sota del satèl·lit triat, per a on no arriba.
 import { useEffect, useState } from 'react';
 import type * as z from 'zod/mini';
 import {

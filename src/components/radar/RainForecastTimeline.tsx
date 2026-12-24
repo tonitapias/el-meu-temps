@@ -1,5 +1,5 @@
 // src/components/radar/RainForecastTimeline.tsx
-// Barra de la pluja prevista («Radar · 6 dies» amb la Pluja encesa): els mm/h del model al punt que llegeix la barra, amb els
+// Barra de la pluja prevista («Ara · 6 dies» amb la Pluja encesa): els mm/h del model al punt que llegeix la barra, amb els
 // colors del mapa, que no són els del radar. Les hores seques són una ratlla grisa, com a la barra del radar.
 import { useMemo } from 'react';
 import { useTranslation } from '../../i18n';

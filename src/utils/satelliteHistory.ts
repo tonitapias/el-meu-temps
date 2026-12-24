@@ -1,5 +1,5 @@
 // src/utils/satelliteHistory.ts
-// Les últimes 24 hores del satèl·lit al radar («2 h · 24 h»): amb quines capes n'hi ha, què es dibuixa al mapa i quines hores
+// Les últimes 24 hores del satèl·lit al radar («Ara · 24 h»): amb quines capes n'hi ha, què es dibuixa al mapa i quines hores
 // té la barra.
 //
 // El servidor de satèl·lit dona la imatge exacta de fa 24 h de Meteosat (IR, color i Masses d'aire), del mosaic, de GOES i
@@ -26,10 +26,13 @@ export const HISTORY_HIDDEN_LAYERS: readonly OverlayToggleKey[] = ['precip', 'li
 export const satelliteHistoryOverlays = (o: Overlays): Overlays =>
   ({ ...o, ...Object.fromEntries(HISTORY_HIDDEN_LAYERS.map((key) => [key, false])) });
 
-/** Amb «Núvols HD» o «Masses d'aire» de fons es pot mirar 24 h enrere. Els «Núvols», no: l'IR global només té 12 imatges. */
+/**
+ * Amb els «Núvols» o les «Masses d'aire» de fons es pot mirar 24 h enrere. L'IR global només té 12 imatges: amb els núvols en
+ * infraroig, les 24 h són les del satèl·lit HD que veu millor on mira el mapa (withCloudSatellite, a RadarMap).
+ */
 export const hasSatelliteHistory = (o: Overlays): boolean => {
   const source = getCloudSource(o);
-  return source === 'airmass' ? !o.airmassSurface : source !== 'none' && source !== 'global';
+  return source === 'airmass' ? !o.airmassSurface : source !== 'none';
 };
 
 /** Les mateixes capes sense cap satèl·lit: el que li queda a l'animació del radar quan el satèl·lit el porta la barra de 24 h. */
@@ -47,10 +50,10 @@ interface SatelliteTimelines {
 }
 const isKnown = (s: SlotTimelineState<unknown>) => s.status === 'ready' || s.status === 'failed';
 
-/** El satèl·lit de les capes triades, o null si no en tenen o encara no se sap quina és l'última imatge. */
+/** El satèl·lit de les capes que es dibuixen, o null si no en tenen o encara no se sap quina és l'última imatge. */
 export function satelliteTrackOf(o: Overlays, timelines: SatelliteTimelines, airmassSource: AirmassSource): SatelliteTrack | null {
-  if (!hasSatelliteHistory(o)) return null;
-  const agency = getCloudSource(o) as HdAgency | 'airmass';
+  const agency = getCloudSource(o);
+  if (!hasSatelliteHistory(o) || agency === 'none' || agency === 'global') return null;
   const state = timelines[agency];
   if (!isKnown(state)) return null;
   // La imatge que tocaria ara mateix: l'última publicada.

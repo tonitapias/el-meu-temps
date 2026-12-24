@@ -209,7 +209,7 @@ describe('useCloudSatellite: si l\'IR global falla, el satèl·lit més proper',
   });
 });
 
-describe("useCloudSatellite: amb els «Núvols HD» de Meteosat, l'IR global a sota només on fa falta", () => {
+describe("useCloudSatellite: amb els «Núvols» en color de Meteosat, l'IR global a sota només on fa falta", () => {
   const NONE = { satellite: null, withoutGlobal: true };
   const UNDER = { satellite: null, withoutGlobal: false };
 

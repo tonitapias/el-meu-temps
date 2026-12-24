@@ -1,5 +1,5 @@
 // src/utils/rainForecast.ts
-// La pluja prevista a 6 dies («Radar · 6 dies» amb la Pluja encesa): la precipitació dels mateixos models que la temperatura
+// La pluja prevista a 6 dies («Ara · 6 dies» amb la Pluja encesa): la precipitació dels mateixos models que la temperatura
 // (utils/surfaceTemperature.ts), amb uns colors que no són els del radar. Aquí hi ha només la part pura: què es dibuixa al
 // mapa, quines hores té la barra, quin fitxer toca a cada hora i de quin color és. La capa és a
 // hooks/radar/useSurfaceTemperature.ts, amb el camp «rain».

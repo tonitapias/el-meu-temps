@@ -1,6 +1,6 @@
 import { useEffect, useRef, MutableRefObject, useCallback } from 'react';
 import type { Map } from 'mapbox-gl';
-import { BaseLayerType, Overlays, HD_BOUNDS, NASA_REAL_FULL_OPACITY_ZOOM, COARSE_CLOUDS_MAX_ZOOM, pressureTempMaxZoom, type HdAgency } from '../../utils/radarPhysics';
+import { BaseLayerType, Overlays, NASA_REAL_FULL_OPACITY_ZOOM, COARSE_CLOUDS_MAX_ZOOM, getCloudSource, isHdSource, pressureTempMaxZoom } from '../../utils/radarPhysics';
 import { JET_MAX_ZOOM } from '../../utils/windField';
 
 // La càmera només es mou quan la capa no es veuria bé on mira l'usuari
@@ -47,11 +47,8 @@ export function useCameraFlight({
   // de càmera del mapa nou s'executava.
   const loadListenerMapRef = useRef<Map | null>(null);
 
-  const prevHdRef = useRef({
-    goes: overlays.hdGoes,
-    meteosat: overlays.hdMeteosat,
-    himawari: overlays.hdHimawari
-  });
+  const hdOn = isHdSource(getCloudSource(overlays));
+  const prevHdRef = useRef(hdOn);
   const prevAirmassUpperRef = useRef(overlays.airmass && !overlays.airmassSurface);
   const prevPressureTempZoomRef = useRef(pressureTempMaxZoom(overlays));
   // Amb el jet ja triat en obrir el mapa, el mapa ja s'obre lluny (useMapLifecycle, openingZoomCapRef).
@@ -103,46 +100,20 @@ export function useCameraFlight({
     });
   }, [lat, lon, mapRef, safeCameraExecute]);
 
-  // 2. Satèl·lits HD
+  // 2. Núvols en color (satèl·lits HD): imatge de ~3 km que de més a prop de z5 es veu borrosa. Es manté el lloc: el satèl·lit
+  // és el que veu millor on mira el mapa. Només en encendre'ls: si en moure el mapa passa d'un satèl·lit a un altre, la càmera
+  // es queda on l'ha deixat l'usuari.
   useEffect(() => {
-    const goesTurnedOn = overlays.hdGoes && !prevHdRef.current.goes;
-    const metTurnedOn = overlays.hdMeteosat && !prevHdRef.current.meteosat;
-    const himaTurnedOn = overlays.hdHimawari && !prevHdRef.current.himawari;
-
-    prevHdRef.current = {
-      goes: overlays.hdGoes,
-      meteosat: overlays.hdMeteosat,
-      himawari: overlays.hdHimawari
-    };
-
-    // Si l'usuari ja mira dins la zona del satèl·lit (p. ex. Girona amb
-    // Meteosat), no se l'envia al centre de la regió a z3: es manté el lloc i
-    // només s'allunya fins a z5 (COARSE_CLOUDS_MAX_ZOOM) si estava més a prop,
-    // com fan les capes NASA. Fora de la zona, vol transoceànic al centre de la
-    // regió com sempre.
-    const executeCamera = (agency: HdAgency, center: [number, number]) => {
+    const turnedOn = hdOn && !prevHdRef.current;
+    prevHdRef.current = hdOn;
+    if (!turnedOn) return;
+    safeCameraExecute(() => {
       const map = mapRef.current;
-      if (!map) return;
-      const [west, south, east, north] = HD_BOUNDS[agency];
-      const { lng, lat: centerLat } = map.getCenter();
-      if (lng >= west && lng <= east && centerLat >= south && centerLat <= north) {
-        if (map.getZoom() > COARSE_CLOUDS_MAX_ZOOM) map.flyTo({ zoom: COARSE_CLOUDS_MAX_ZOOM, pitch: 0, speed: 1.4, essential: true });
-        return;
+      if (map && map.getZoom() > COARSE_CLOUDS_MAX_ZOOM) {
+        map.flyTo({ zoom: COARSE_CLOUDS_MAX_ZOOM, pitch: 0, speed: 1.4, essential: true });
       }
-      map.flyTo({
-        center,
-        zoom: 3.0,
-        pitch: 0,
-        speed: 1.4,
-        essential: true
-      });
-    };
-
-    if (goesTurnedOn) safeCameraExecute(() => executeCamera('goes', [-95, 38]));
-    else if (metTurnedOn) safeCameraExecute(() => executeCamera('meteosat', [15, 45]));
-    else if (himaTurnedOn) safeCameraExecute(() => executeCamera('himawari', [135, 20]));
-
-  }, [overlays.hdGoes, overlays.hdMeteosat, overlays.hdHimawari, mapRef, safeCameraExecute]);
+    });
+  }, [hdOn, mapRef, safeCameraExecute]);
 
   // 2b. Masses d'aire d'alçada: com els satèl·lits HD, imatge de ~3 km que de
   // més a prop de z5 es veu a blocs. Es manté el lloc (cobreix tot el món).

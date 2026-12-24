@@ -160,9 +160,8 @@ const MTG_BOUNDS: [number, number, number, number] = [-40, -60, 60, 72];
 // canvi de data, com Himawari per l'altre costat).
 const GIBS_NORTH = 66.4;
 
-// [oest, sud, est, nord] de cada font HD i zona on la càmera considera que
-// l'usuari ja hi és (useCameraFlight). Meteosat = MTG (el més ampli); amb la
-// reserva MSG la font fa servir MSG_BOUNDS (HD_VARIANTS).
+// [oest, sud, est, nord] de cada font HD (hdCoversPoint). Meteosat = MTG (el més
+// ampli); amb la reserva MSG la font fa servir MSG_BOUNDS (HD_VARIANTS).
 export const HD_BOUNDS: Record<HdAgency, [number, number, number, number]> = {
   goes: [-180, -60, -20, GIBS_NORTH],
   meteosat: MTG_BOUNDS,
@@ -170,14 +169,15 @@ export const HD_BOUNDS: Record<HdAgency, [number, number, number, number]> = {
 };
 
 // --- NÚVOLS: UNA SOLA FONT ---
-// L'IR global (LibreWXR) i els tres satèl·lits HD són excloents: el menú de
-// capes els presenta com un sol selector (Cap · Global · HD) i RadarMap els
+// L'IR global (LibreWXR) i els tres satèl·lits HD són excloents, i RadarMap els
 // escriu tots alhora (setCloudSource) als booleans d'Overlays, que és el que
-// llegeixen els hooks. L'Airmass (aire fred en alçada) és una quarta opció del
-// mateix selector: una imatge opaca que ocupa el lloc dels núvols.
+// llegeixen els hooks. Al menú, l'IR global és «Núvols» en infraroig, i un
+// satèl·lit HD, «Núvols» en color: quin satèl·lit, el que veu millor on mira el
+// mapa (withHdAgency). L'Airmass (aire fred en alçada) i la temperatura són
+// imatges opaques que ocupen el lloc dels núvols.
 export type CloudSource = 'none' | 'global' | HdAgency | 'airmass';
 // La resta de capes s'encenen i s'apaguen soles.
-export type OverlayToggleKey = Exclude<keyof Overlays, 'satIR' | 'hdGoes' | 'hdMeteosat' | 'hdHimawari' | 'airmass'>;
+export type OverlayToggleKey = Exclude<keyof Overlays, 'satIR' | 'hdGoes' | 'hdMeteosat' | 'hdHimawari' | 'hdColour' | 'airmass'>;
 
 export const getCloudSource = (o: Overlays): CloudSource =>
   o.airmass ? 'airmass'
@@ -186,6 +186,33 @@ export const getCloudSource = (o: Overlays): CloudSource =>
       : o.hdHimawari ? 'himawari'
         : o.satIR ? 'global'
           : 'none';
+
+/** Els «Núvols» són els d'un satèl·lit HD (en color), no l'IR global. */
+export const isHdSource = (source: CloudSource): source is HdAgency =>
+  source === 'meteosat' || source === 'goes' || source === 'himawari';
+
+const onlyHdAgency = (agency: HdAgency) => ({
+  hdMeteosat: agency === 'meteosat',
+  hdGoes: agency === 'goes',
+  hdHimawari: agency === 'himawari'
+});
+
+/** El satèl·lit HD que veu millor on mira el mapa (hdAgencyForPoint del centre) i si hi arriba (hdCoversPoint). */
+export interface HdView {
+  nearest: HdAgency;
+  covered: boolean;
+}
+
+/**
+ * Amb els «Núvols» en color, el satèl·lit és el que veu millor on mira el mapa: l'usuari no el tria. On no n'arriba cap
+ * (l'Índia, l'Àrtic), l'IR global: amb el més proper, la vora de la seva imatge partia el mapa pel mig. La resta de capes no
+ * canvien.
+ */
+export const withHdAgency = (o: Overlays, { nearest, covered }: HdView): Overlays => {
+  const source = getCloudSource(o);
+  if (!isHdSource(source) || (covered && source === nearest)) return o;
+  return covered ? { ...o, ...onlyHdAgency(nearest) } : { ...o, satIR: true, hdMeteosat: false, hdGoes: false, hdHimawari: false };
+};
 
 /**
  * Les imatges que tapen el mapa porten les línies de costa i de fronteres: sense, no se sap on cau cada cosa. Són les
@@ -206,9 +233,7 @@ export const withCloudSatellite = (o: Overlays, agency: HdAgency): Overlays =>
   getCloudSource(o) !== 'global' ? o : {
     ...o,
     satIR: false,
-    hdMeteosat: agency === 'meteosat',
-    hdGoes: agency === 'goes',
-    hdHimawari: agency === 'himawari',
+    ...onlyHdAgency(agency),
     hdColour: false
   };
 
@@ -272,15 +297,16 @@ const lonDistance = (a: number, b: number): number => {
 
 // Satèl·lit HD per a un punt: d'entre els que el cobreixen (HD_BOUNDS), el que
 // el veu més de cara (longitud més propera); fora de tots (l'Àrtic, l'Índia),
-// el més proper. És el que el menú de capes tria en passar a HD.
+// el més proper. És el dels «Núvols» en color i el de les últimes 24 h.
+/** El satèl·lit HD arriba a aquest punt. */
+export const hdCoversPoint = (agency: HdAgency, lat: number, lon: number): boolean => {
+  const [west, south, east, north] = HD_BOUNDS[agency];
+  return lon >= west && lon <= east && lat >= south && lat <= north;
+};
 export const hdAgencyForPoint = (lat: number, lon: number): HdAgency => {
   const agencies = Object.keys(HD_BOUNDS) as HdAgency[];
-  const covers = (a: HdAgency) => {
-    const [west, south, east, north] = HD_BOUNDS[a];
-    return lon >= west && lon <= east && lat >= south && lat <= north;
-  };
   const distance = (a: HdAgency) => Math.min(...HD_SUBPOINT_LONS[a].map((l) => lonDistance(lon, l)));
-  const pool = agencies.filter(covers);
+  const pool = agencies.filter((a) => hdCoversPoint(a, lat, lon));
   return (pool.length ? pool : agencies).reduce((best, a) => (distance(a) < distance(best) ? a : best));
 };
 

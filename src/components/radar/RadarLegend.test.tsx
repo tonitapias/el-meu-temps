@@ -24,12 +24,12 @@ describe('RadarLegend — isobares i isohipses', () => {
     expect(legend).not.toHaveTextContent('dam');
   });
 
-  it('en alçada: isohipses de 500 hPa cada 4 dam i l’alçada al centre', () => {
+  it('en altura: isohipses de 500 hPa cada 4 dam i l’altura al centre', () => {
     renderIsobars(true);
     const legend = screen.getByTestId('isobars-legend');
     expect(legend).toHaveTextContent('Isohipses 500 hPa');
     expect(legend).toHaveTextContent('cada 4 dam · la gruixuda, cada 20');
-    expect(legend).toHaveTextContent('alçada al centre');
+    expect(legend).toHaveTextContent('altura al centre');
     expect(legend).not.toHaveTextContent('pressió al centre');
   });
 

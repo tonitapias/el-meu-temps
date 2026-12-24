@@ -19,9 +19,9 @@ import {
   Flame,
   Mountain,
   Zap,
-  MapPin,
   Gauge,
-  Check
+  Check,
+  ChevronDown
 } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import {
@@ -32,11 +32,10 @@ import {
   type AirmassSource,
   HdAgency,
   OverlayToggleKey,
-  getCloudSource,
+  isHdSource,
   tempLevelOf
 } from '../../utils/radarPhysics';
-import type { TempLevel } from '../../utils/surfaceTemperature';
-import { countActiveLayers } from '../../utils/radarLayerPrefs';
+import { countWeatherLayers, countWindLayers } from '../../utils/radarLayerPrefs';
 import { HISTORY_HIDDEN_LAYERS, satelliteHistoryOverlays } from '../../utils/satelliteHistory';
 import { RAIN_FORECAST_HIDDEN_LAYERS, rainForecastOverlays } from '../../utils/rainForecast';
 import { FORECAST_HIDDEN_LAYERS, temperatureForecastOverlays } from '../../utils/temperatureForecast';
@@ -44,12 +43,13 @@ import type { MapSpan } from './MapSpanToggle';
 import { windViewOverlays } from '../../utils/windField';
 
 // Menú de capes del radar, en dues pestanyes que responen dues preguntes:
-// - Temps: quin temps vull veure. A dalt, les capes que se sumen damunt del
+// - Meteo: quin temps vull veure. A dalt, les capes que se sumen damunt del
 //   mapa (pluja, llamps, isobares), com a rajoles que s'encenen i s'apaguen.
-//   A sota, la imatge de fons, que és una sola alhora (cap, núvols, núvols HD,
-//   masses d'aire o temperatura). Les opcions de la capa triada (satèl·lit HD,
-//   nivell de la temperatura, nivell de les isobares) surten sempre al mateix
-//   lloc, en un requadre a sota.
+//   A sota, la imatge de fons, que és una sola alhora: cap, núvols (en
+//   infraroig o en color) o temperatura. El que és per a qui en sap més (les
+//   masses d'aire, la temperatura a 850 i 500 hPa i les isohipses) és a «En
+//   altura», una fila plegada que s'obre sola si hi ha res encès. Les imatges
+//   que hi ha són de la mateixa tria: en agafar-ne una, la de dalt es treu.
 // - Mapa: com vull el mapa. L'estil del mapa (un sol) i els detalls (nit,
 //   noms, relleu 3D, foto NASA, focs).
 // La gramàtica és la mateixa a tot arreu: una imatge vol dir «en tries una»;
@@ -73,8 +73,9 @@ interface RadarLayerMenuProps {
   toggleOverlay: (key: OverlayToggleKey) => void;
   cloudSource: CloudSource;
   setCloudSource: (source: CloudSource) => void;
-  // Satèl·lit HD que cobreix la ubicació consultada (hdAgencyForPoint).
-  homeHdAgency: HdAgency;
+  // Satèl·lit HD que veu millor on mira el mapa (hdAgencyForPoint del centre), el dels «Núvols» en color, i si hi arriba.
+  hdAgency: HdAgency;
+  hdCovered: boolean;
   // Font d'Airmass d'on mira el mapa (airmassSourceForPoint del centre).
   airmassSource: AirmassSource;
   // Satèl·lit d'on surten ara els «Núvols» (useCloudSatellite); null, l'IR global.
@@ -91,9 +92,12 @@ interface RadarLayerMenuProps {
 
 type Accent = 'cyan' | 'amber' | 'indigo' | 'orange' | 'emerald' | 'white';
 type Tab = 'weather' | 'map';
-// La imatge de fons, tal com la tria l'usuari. «Temperatura» són les masses
-// d'aire en superfície (cloudSource 'airmass' + overlays.airmassSurface).
-export type Backdrop = 'none' | 'global' | 'hd' | 'airmass' | 'temperature';
+// La imatge de fons, tal com la tria l'usuari. Les tres temperatures són les masses d'aire en superfície (cloudSource
+// 'airmass' + overlays.airmassSurface), cadascuna al seu nivell (tempLevelOf). A sota, les que són a «En altura».
+export type Backdrop = 'none' | 'clouds' | 'temperature' | AloftBackdrop;
+type AloftBackdrop = 'airmass' | 'temp850' | 'temp500';
+const ALOFT_BACKDROPS: readonly Backdrop[] = ['airmass', 'temp850', 'temp500'];
+const TEMP_BACKDROPS = { surface: 'temperature', mid: 'temp850', upper: 'temp500' } as const;
 
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/90';
 
@@ -133,16 +137,14 @@ const PICTURES: Record<BaseLayerType | Backdrop, CSSProperties> = {
   sat_optic: { background: 'linear-gradient(135deg,#3d5c40 0%,#29402d 52%,#1c3b55 53%,#142f48 100%)' },
   black_marble: { background: '#0b1026' },
   none: { background: 'repeating-linear-gradient(135deg,rgba(255,255,255,0.07) 0 6px,transparent 6px 12px),#0b1220' },
-  global: {
+  clouds: {
     background:
       'radial-gradient(circle at 25% 35%,rgba(255,255,255,0.7),transparent 42%),radial-gradient(circle at 72% 62%,rgba(255,255,255,0.5),transparent 46%),#1b2433'
   },
-  hd: {
-    background:
-      'radial-gradient(circle at 28% 38%,rgba(255,255,255,0.95),transparent 28%),radial-gradient(circle at 70% 55%,rgba(226,240,255,0.85),transparent 32%),radial-gradient(circle at 48% 88%,rgba(255,255,255,0.55),transparent 28%),#22324a'
-  },
   airmass: { background: 'linear-gradient(120deg,#b0306a,#7a3fb0 35%,#2f7d4b 62%,#c29a3a 92%)' },
-  temperature: { background: 'linear-gradient(90deg,#3b5bdb,#22b8cf 30%,#fcc419 58%,#f76707 82%,#c92a2a)' }
+  temperature: { background: 'linear-gradient(90deg,#3b5bdb,#22b8cf 30%,#fcc419 58%,#f76707 82%,#c92a2a)' },
+  temp850: { background: 'linear-gradient(90deg,#5f3dc4,#3b5bdb 25%,#22b8cf 50%,#94d82d 75%,#fcc419)' },
+  temp500: { background: 'linear-gradient(90deg,#862e9c,#5f3dc4 35%,#3b5bdb 70%,#22b8cf)' }
 };
 const COAST_COLOR: Partial<Record<BaseLayerType, string>> = {
   dark: '#46536a',
@@ -223,7 +225,6 @@ function MapTabThumb({ base, labels }: { base: BaseLayerType; labels: boolean })
   );
 }
 
-const HD_AGENCIES: HdAgency[] = ['meteosat', 'goes', 'himawari'];
 const HD_NAMES: Record<HdAgency, string> = { meteosat: 'Meteosat', goes: 'GOES', himawari: 'Himawari' };
 
 type IconType = ComponentType<{ className?: string; strokeWidth?: number; 'aria-hidden'?: boolean | 'true' | 'false' }>;
@@ -303,9 +304,12 @@ function LayerTile({
   );
 }
 
-// Opció que és una sola alhora: una imatge amb el nom (role="radio").
+// Opció que és una sola alhora: una imatge amb el nom (role="radio"). `sub`, una segona línia més petita (l'altitud);
+// `prefix`, el que el nom no diu i al lector de pantalla li cal («Temperatura 850 hPa uns 1.500 m»).
 function PictureOption({
   label,
+  sub,
+  prefix,
   picture,
   coast,
   selected,
@@ -315,6 +319,8 @@ function PictureOption({
   onKeyDown
 }: {
   label: string;
+  sub?: string;
+  prefix?: string;
   picture: CSSProperties;
   coast?: string;
   selected: boolean;
@@ -349,14 +355,15 @@ function PictureOption({
         </span>
       )}
       <span className="absolute left-1.5 bottom-1.5 max-w-[calc(100%-12px)] px-1.5 py-0.5 rounded-md bg-black/75 text-xs max-[359px]:text-[11px] font-bold leading-tight text-white">
+        {prefix && <><span className="sr-only">{prefix}</span>{' '}</>}
         {label}
+        {sub && <>{' '}<span className="block text-[11px] max-[359px]:text-[10px] font-medium text-slate-300">{sub}</span></>}
       </span>
     </button>
   );
 }
 
-// Dues o tres opcions de text en una càpsula (role="radiogroup"). `sub`, una segona línia més petita (l'altitud dels
-// nivells de la temperatura): així el text llarg no es parteix per qualsevol lloc.
+// Dues opcions de text en una càpsula (role="radiogroup"). `sub`, una segona línia més petita que explica l'opció.
 function Segmented<T extends string | boolean>({
   label,
   options,
@@ -389,12 +396,75 @@ function Segmented<T extends string | boolean>({
             }`}
           >
             {option.label}
-            {/* L'espai, fora de la línia de sota: el nom accessible és «850 hPa uns 1.500 m». */}
+            {/* L'espai, fora de la línia de sota: el nom accessible és «Color com una foto». */}
             {option.sub && <>{' '}<span className="block text-[11px] font-medium opacity-75">{option.sub}</span></>}
           </button>
         );
       })}
     </div>
+  );
+}
+
+// Les isohipses, a «En altura»: se sumen, com una rajola, però en una fila sota les tres imatges.
+function IsohypsesRow({ id, label, sub, desc, on, onClick }: { id: string; label: string; sub: string; desc: string; on: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      aria-labelledby={`${id}-name`}
+      aria-describedby={`${id}-desc`}
+      title={desc}
+      onClick={onClick}
+      className={`w-full min-h-[48px] px-2.5 py-1.5 flex items-center gap-2.5 rounded-2xl border text-left transition-colors ${FOCUS} ${on ? TILE_ON.indigo : TILE_IDLE}`}
+    >
+      <svg viewBox="0 0 36 20" width="36" height="20" className={`shrink-0 ${on ? 'text-indigo-200' : 'text-slate-400'}`} aria-hidden="true">
+        <path d="M0 6 C9 1 22 13 36 6 M0 15 C9 10 22 22 36 15" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+      </svg>
+      <span className="flex-1 min-w-0">
+        <span id={`${id}-name`} className="block text-sm font-bold leading-tight text-white">{label}</span>
+        <span aria-hidden="true" className="block mt-0.5 text-xs leading-tight text-slate-400">{sub}</span>
+      </span>
+      <span aria-hidden="true" className={`w-[18px] h-[18px] shrink-0 rounded-full flex items-center justify-center ${on ? CHECK_ON.indigo : 'border-2 border-white/25'}`}>
+        {on && <Check className="w-3 h-3 text-slate-950" strokeWidth={3.5} />}
+      </span>
+      <span id={`${id}-desc`} className="sr-only">{desc}</span>
+    </button>
+  );
+}
+
+// «En altura»: plegada, una fila; oberta, el que hi ha a dins. Neix oberta si en tens res encès, i el que l'usuari hi toqui
+// dura mentre el menú és obert (en tancar-lo es desmunta).
+function AloftFold({ id, title, summary, active, children }: { id: string; title: string; summary: string; active: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(active);
+  // En obrir-la, el que en surt a sota de la vista (mòbils baixos, portàtils) puja: si no, el toc semblava que no fes res.
+  const sectionRef = useRef<HTMLElement>(null);
+  const openedByUserRef = useRef(false);
+  useEffect(() => {
+    if (open && openedByUserRef.current) sectionRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [open]);
+  return (
+    <section ref={sectionRef} aria-labelledby={`${id}-title`} className="rounded-2xl bg-white/[0.035] border border-white/10">
+      <h3>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? `${id}-body` : undefined}
+          aria-labelledby={`${id}-title ${id}-summary`}
+          onClick={() => { openedByUserRef.current = true; setOpen(!open); }}
+          className={`w-full min-h-[52px] px-3 py-1.5 flex items-center gap-2.5 rounded-2xl text-left transition-colors hover:bg-white/[0.04] ${FOCUS}`}
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className={`shrink-0 ${active ? 'text-cyan-300' : 'text-slate-400'}`} aria-hidden="true">
+            <path d="M4 20h16M7 15h10M9 10h6M11 5h2" />
+          </svg>
+          <span className="flex-1 min-w-0">
+            <span id={`${id}-title`} className="block text-sm font-bold leading-tight text-white">{title}</span>
+            <span id={`${id}-summary`} className={`block mt-0.5 text-xs font-normal leading-tight ${active ? 'text-cyan-300' : 'text-slate-400'}`}>{summary}</span>
+          </span>
+          <ChevronDown className={`w-5 h-5 shrink-0 text-slate-400 ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+        </button>
+      </h3>
+      {open && <div id={`${id}-body`} className="px-3 pt-1 pb-3 space-y-2">{children}</div>}
+    </section>
   );
 }
 
@@ -407,7 +477,8 @@ export function RadarLayerMenu({
   toggleOverlay,
   cloudSource,
   setCloudSource,
-  homeHdAgency,
+  hdAgency,
+  hdCovered,
   airmassSource,
   cloudSatellite = null,
   baseLayers,
@@ -427,8 +498,8 @@ export function RadarLayerMenu({
     overlays: `${uid}-overlays`,
     backdrop: `${uid}-backdrop`,
     backdropDesc: `${uid}-backdrop-desc`,
-    hd: `${uid}-hd`,
-    temperature: `${uid}-temperature`,
+    aloft: `${uid}-aloft`,
+    aloftDesc: `${uid}-aloft-desc`,
     isobars: `${uid}-isobars`,
     mapStyle: `${uid}-map-style`,
     details: `${uid}-details`
@@ -440,12 +511,13 @@ export function RadarLayerMenu({
   // Pestanya oberta: es manté d'una obertura a l'altra (el component no es desmunta).
   const [tab, setTab] = useState<Tab>('weather');
 
-  // Últim satèl·lit HD triat: "Núvols HD" hi torna; si no n'hi ha, el de la ubicació.
-  const lastHdRef = useRef<HdAgency | null>(null);
-  const isHd = cloudSource === 'meteosat' || cloudSource === 'goes' || cloudSource === 'himawari';
+  // Els «Núvols», com els tenies: en color si l'última vegada (d'ençà que el radar és obert) ho eren.
+  const isColour = isHdSource(cloudSource);
+  const cloudsInColourRef = useRef(isColour);
   useEffect(() => {
-    if (cloudSource === 'meteosat' || cloudSource === 'goes' || cloudSource === 'himawari') lastHdRef.current = cloudSource;
-  }, [cloudSource]);
+    if (isColour) cloudsInColourRef.current = true;
+    else if (cloudSource === 'global') cloudsInColourRef.current = false;
+  }, [isColour, cloudSource]);
 
   // Easter egg: tres tocs a "Nit" en menys d'un segon → Terra de Nit (NASA).
   const nightClickCountRef = useRef(0);
@@ -526,69 +598,106 @@ export function RadarLayerMenu({
     if (dy > 48 && Math.abs(touch.clientX - start.x) < dy) setShowLayerMenu(false);
   };
 
-  // --- Temps: la imatge de fons ---
+  // --- Meteo: la imatge de fons ---
   // Amb la pluja a 6 dies no se'n veu cap: les dels satèl·lits són d'ara. La que té triada l'usuari no canvia.
   const isRainForecast = span === 'rain';
-  const backdrop: Backdrop = isRainForecast ? 'none' : isHd ? 'hd' : cloudSource === 'airmass' ? (overlays.airmassSurface ? 'temperature' : 'airmass') : cloudSource === 'global' ? 'global' : 'none';
-  const backdropOptions: { value: Backdrop; label: string }[] = [
+  const backdrop: Backdrop = isRainForecast || cloudSource === 'none' ? 'none'
+    : cloudSource !== 'airmass' ? 'clouds'
+    : overlays.airmassSurface ? TEMP_BACKDROPS[tempLevelOf(overlays)] : 'airmass';
+  const isAloft = ALOFT_BACKDROPS.includes(backdrop);
+  const temperatureName = t('cloudsTemperature', 'Temperatura');
+  type BackdropOption = { value: Backdrop; label: string; sub?: string; prefix?: string };
+  const mainOptions: BackdropOption[] = [
     { value: 'none', label: t('cloudsNone', 'Cap') },
-    { value: 'global', label: t('cloudsGlobal', 'Núvols') },
-    { value: 'hd', label: t('cloudsHd', 'Núvols HD') },
-    { value: 'airmass', label: t('cloudsAirmass', "Masses d'aire") },
-    { value: 'temperature', label: t('cloudsTemperature', 'Temperatura') }
+    { value: 'clouds', label: t('cloudsGlobal', 'Núvols') },
+    { value: 'temperature', label: temperatureName }
   ];
+  const aloftOptions: BackdropOption[] = [
+    { value: 'airmass', label: t('cloudsAirmass', "Masses d'aire") },
+    { value: 'temp850', label: t('tempLevelMid', '850 hPa'), sub: t('tempLevelMidSub', '1.500 m'), prefix: temperatureName },
+    { value: 'temp500', label: t('tempLevelUpper', '500 hPa'), sub: t('tempLevelUpperSub', '5.500 m'), prefix: temperatureName }
+  ];
+  const cloudsDesc = () => {
+    if (isColour) {
+      if (!hdCovered) return t('cloudsColourNoneDesc', "Aquí no hi arriba cap satèl·lit en color: es veu l'infraroig, una imatge cada hora");
+      return hdAgency === 'himawari'
+        ? t('cloudsColourIrDesc', { satellite: HD_NAMES[hdAgency], defaultValue: 'El satèl·lit {{satellite}} no té color: es veu en infraroig, una imatge cada 10 minuts' })
+        : t('cloudsColourDesc', { satellite: HD_NAMES[hdAgency], defaultValue: 'Satèl·lit {{satellite}}, cada 10 minuts. De nit, en infraroig' });
+    }
+    // Meteosat a Europa i l'Àfrica; a la resta, l'IR global (useCloudSatellite).
+    return cloudSatellite
+      ? t('cloudsSatelliteDesc', { satellite: HD_NAMES[cloudSatellite], defaultValue: 'Satèl·lit {{satellite}} en infraroig, una imatge cada 10 minuts' })
+      : t('cloudsGlobalDesc', 'Tot el món en infraroig, una imatge cada hora');
+  };
   const backdropDesc = {
     none: isRainForecast
       ? t('cloudsRainForecastDesc', 'La pluja prevista es veu sense satèl·lit, que és d\'ara. Si en tries un, tornes al radar')
       : t('cloudsNoneDesc', 'Sense imatge de satèl·lit'),
-    // Meteosat a Europa i l'Àfrica; a la resta, l'IR global (useCloudSatellite).
-    global: cloudSatellite
-      ? t('cloudsSatelliteDesc', { satellite: HD_NAMES[cloudSatellite], defaultValue: 'Satèl·lit {{satellite}} en infraroig, una imatge cada 10 minuts' })
-      : t('cloudsGlobalDesc', 'Tot el món en infraroig, una imatge cada hora'),
-    hd: t('cloudsHdDesc', 'Tria el satèl·lit, en infraroig o en color, una imatge cada 10 minuts'),
-    // «Masses d'aire» (Airmass): MSG (Europa i Àfrica) cada 15 min, envoltat del
-    // mosaic de la resta del món, cada 3 h. «Temperatura»: la de 2 m del model.
+    clouds: cloudsDesc(),
+    temperature: t('cloudsAirmassSurfaceDesc', 'Temperatura a 2 m segons el model, hora a hora'),
+    // MSG (Europa i Àfrica) cada 15 min, envoltat del mosaic de la resta del món, cada 3 h.
     airmass: airmassSource === 'msg'
-      ? t('cloudsAirmassDesc', 'Aire fred, sec o càlid en alçada (Airmass), una imatge cada 15 minuts; fora d\'Europa i Àfrica, cada 3 hores')
-      : t('cloudsAirmassDescGlobal', 'Aire fred, sec o càlid en alçada (Airmass), una imatge cada 3 hores'),
-    // En alçada, la de 850 o 500 hPa de l'ECMWF (cada 3 hores).
-    temperature: {
-      surface: t('cloudsAirmassSurfaceDesc', 'Temperatura a 2 m segons el model, hora a hora'),
-      mid: t('cloudsMidTempDesc', "Temperatura a 850 hPa (uns 1.500 m) de l'ECMWF, cada 3 hores: la massa d'aire que arriba, amb les línies de 0 i -5 °C (neu) i de 20 °C (calor)"),
-      upper: t('cloudsUpperTempDesc', "Temperatura a 500 hPa (uns 5.500 m) de l'ECMWF, cada 3 hores: hi destaquen els embossaments d'aire fred")
-    }[tempLevelOf(overlays)]
+      ? t('cloudsAirmassDesc', 'Aire fred, sec o càlid en altura (Airmass), una imatge cada 15 minuts; fora d\'Europa i Àfrica, cada 3 hores')
+      : t('cloudsAirmassDescGlobal', 'Aire fred, sec o càlid en altura (Airmass), una imatge cada 3 hores'),
+    // La de 850 o 500 hPa de l'ECMWF (cada 3 hores).
+    temp850: t('cloudsMidTempDesc', "Temperatura a 850 hPa (uns 1.500 m) de l'ECMWF, cada 3 hores: la massa d'aire que arriba, amb les línies de 0 i -5 °C (neu) i de 20 °C (calor)"),
+    temp500: t('cloudsUpperTempDesc', "Temperatura a 500 hPa (uns 5.500 m) de l'ECMWF, cada 3 hores: hi destaquen els embossaments d'aire fred")
   }[backdrop];
+  const setCloudsInColour = (colour: boolean) => setCloudSource(colour ? hdAgency : 'global');
   const selectBackdrop = (next: Backdrop) => {
     if (next === backdrop) return;
-    if (next === 'hd') {
-      setCloudSource(lastHdRef.current ?? homeHdAgency);
-    } else if (next === 'airmass' || next === 'temperature') {
-      setCloudSource('airmass');
-      if (overlays.airmassSurface !== (next === 'temperature')) toggleOverlay('airmassSurface');
+    if (next === 'none') {
+      setCloudSource('none');
+    } else if (next === 'clouds') {
+      setCloudsInColour(cloudsInColourRef.current);
     } else {
-      setCloudSource(next);
+      setCloudSource('airmass');
+      if (overlays.airmassSurface !== (next !== 'airmass')) toggleOverlay('airmassSurface');
+      if (next !== 'airmass') {
+        // Els dos nivells en altura són dos interruptors (Overlays): en triar-ne un, l'altre s'apaga.
+        if (overlays.temperatureUpper !== (next === 'temp500')) toggleOverlay('temperatureUpper');
+        if (overlays.temperatureMid !== (next === 'temp850')) toggleOverlay('temperatureMid');
+      }
     }
     onPickBackdrop?.(next);
   };
-
-  const hdRegions: Record<HdAgency, string> = {
-    meteosat: t('hdRegionMeteosat', 'Europa i Àfrica'),
-    goes: t('hdRegionGoes', 'Amèrica'),
-    himawari: t('hdRegionHimawari', 'Àsia i Pacífic')
-  };
-  const hdModeAvailable = cloudSource === 'meteosat' || cloudSource === 'goes';
+  const renderBackdrops = (options: BackdropOption[]) => options.map((option, i) => (
+    <PictureOption
+      key={option.value}
+      label={option.label}
+      sub={option.sub}
+      prefix={option.prefix}
+      picture={PICTURES[option.value]}
+      selected={backdrop === option.value}
+      // Amb la triada a l'altre grup, s'hi entra per la primera.
+      tabbable={options.some(({ value }) => value === backdrop) ? backdrop === option.value : i === 0}
+      onSelect={() => selectBackdrop(option.value)}
+      onKeyDown={(e) => moveWithArrows(e, i, options.length, (next) => selectBackdrop(options[next].value))}
+    />
+  ));
 
   // --- Rajoles ---
+  // Isobares i isohipses són la mateixa capa (`isobars`) a dos nivells (`isobarsUpper`). Al menú del radar són dues: en
+  // encendre'n una, l'altra es treu. Al del vent, una rajola i el selector del nivell.
+  const isWindMenu = view === 'wind';
+  const hasIsobars = overlays.isobars && (isWindMenu || !overlays.isobarsUpper);
+  const hasIsohypses = overlays.isobars && overlays.isobarsUpper;
+  const togglePressure = (upper: boolean) => {
+    if (overlays.isobarsUpper !== upper) toggleOverlay('isobarsUpper');
+    if (!overlays.isobars || overlays.isobarsUpper === upper) toggleOverlay('isobars');
+  };
   type TileItem = { key: OverlayToggleKey; icon: IconType; label: string; sub: string; desc: string; accent: Accent };
   const weatherItems: TileItem[] = [
     {
       key: 'precip', icon: CloudRain, label: t('layerRain', 'Pluja'), accent: 'cyan',
-      ...(isRainForecast
+      ...(span === 'forecast'
+        ? { sub: t('layerRainForecastSub', 'Previsió'), desc: t('layerRainInsteadDesc', 'La pluja prevista, en lloc de la temperatura') }
+        : isRainForecast
         ? { sub: t('layerRainForecastSub', 'Previsió'), desc: t('layerRainForecastDesc', 'On plourà o nevarà a l\'hora de la barra, segons el model') }
         : { sub: t('layerRainSub', 'Radar'), desc: t('layerRainDesc', 'On plou o neva ara, segons el radar') })
     },
     { key: 'lightning', icon: Zap, label: t('layerLightningShort', 'Llamps'), sub: t('layerLightningSub', 'En directe'), desc: t('layerLightningDesc', 'Descàrregues dels darrers minuts'), accent: 'amber' },
-    { key: 'isobars', icon: Gauge, label: t('layerIsobarsShort', 'Isobares'), sub: t('layerIsobarsSub', 'Pressió'), desc: t('layerIsobarsDesc', "La pressió a nivell del mar (isobares) o l'alçada del nivell de 500 hPa (isohipses), de l'ECMWF: més línies com més t'hi acostes"), accent: 'indigo' }
+    { key: 'isobars', icon: Gauge, label: t('layerIsobarsShort', 'Isobares'), sub: t('layerIsobarsSub', 'Pressió'), desc: t('layerIsobarsDesc', "La pressió a nivell del mar, de l'ECMWF: més línies com més t'hi acostes"), accent: 'indigo' }
   ];
   const detailItems: TileItem[] = [
     { key: 'night', icon: Moon, label: t('layerNightShort', 'Nit'), sub: t('layerNightSub', 'Ombra de la nit'), desc: t('layerNightDesc', 'Enfosqueix on ja és de nit'), accent: 'indigo' },
@@ -603,26 +712,33 @@ export function RadarLayerMenu({
   const windItems = [...weatherItems, ...detailItems].filter((item) => WIND_KEYS.includes(item.key));
   // Amb la temperatura o la pluja a 6 dies, les que són d'ara mateix ho diuen i no es poden tocar (temperatureForecastOverlays,
   // rainForecastOverlays). Amb el satèl·lit de 24 h, tampoc les que només tenen imatges de les últimes hores (satelliteHistoryOverlays).
-  const isUnavailable = (key: OverlayToggleKey) =>
+  // La pluja sí que es pot tocar amb la temperatura a 6 dies: també té previsió, però no alhora, i en ocupa el lloc.
+  const isRainInstead = (key: OverlayToggleKey) => span === 'forecast' && key === 'precip';
+  const isUnavailable = (key: OverlayToggleKey) => !isRainInstead(key) && (
     (span === 'forecast' && FORECAST_HIDDEN_LAYERS.includes(key)) || (isRainForecast && RAIN_FORECAST_HIDDEN_LAYERS.includes(key))
-    || (span === 'history' && HISTORY_HIDDEN_LAYERS.includes(key));
-  // La pluja sí que en té, de 6 dies, però no alhora que la temperatura.
-  const unavailableText = (key: OverlayToggleKey) => (span === 'history' ? t('layerRecentOnly', 'Només a «2 h»')
-    : span === 'forecast' && key === 'precip' ? t('layerRainNoTemp', 'Sense la temperatura') : t('layerRadarOnly', 'Només al radar'));
-  const unavailableDesc = (key: OverlayToggleKey) => (span === 'forecast' && key === 'precip'
-    ? t('layerRainNoTempDesc', 'Per veure la pluja a 6 dies, treu la temperatura de la imatge de fons') : unavailableText(key));
+    || (span === 'history' && HISTORY_HIDDEN_LAYERS.includes(key)));
+  const unavailableText = t('layerNowOnly', 'Només a «Ara»');
+  const isOn = (key: OverlayToggleKey) => (key === 'isobars' ? hasIsobars : overlays[key] && !isUnavailable(key) && !isRainInstead(key));
+  const pressTile = (key: OverlayToggleKey) => {
+    if (key === 'night') handleNightEasterEgg();
+    else if (key === 'isobars' && !isWindMenu) togglePressure(false);
+    else if (isRainInstead(key)) {
+      if (!overlays.precip) toggleOverlay('precip');
+      setCloudSource('none');
+    } else toggleOverlay(key);
+  };
   const renderTile = (item: TileItem) => (
     <LayerTile
       key={item.key}
       id={`${uid}-${item.key}`}
       icon={item.icon}
       label={item.label}
-      sub={isUnavailable(item.key) ? unavailableText(item.key) : item.sub}
-      desc={isUnavailable(item.key) ? unavailableDesc(item.key) : item.desc}
+      sub={isUnavailable(item.key) ? unavailableText : item.sub}
+      desc={isUnavailable(item.key) ? unavailableText : item.desc}
       accent={item.accent}
-      on={overlays[item.key] && !isUnavailable(item.key)}
+      on={isOn(item.key)}
       unavailable={isUnavailable(item.key)}
-      onClick={() => (item.key === 'night' ? handleNightEasterEgg() : toggleOverlay(item.key))}
+      onClick={() => pressTile(item.key)}
     />
   );
 
@@ -630,14 +746,13 @@ export function RadarLayerMenu({
   const baseKeys = (Object.keys(baseLayers) as BaseLayerType[]).filter((key) => key !== 'black_marble'); // l'easter egg no surt al menú
   const baseSelected = activeBaseLayer !== 'black_marble'; // amb la Terra de Nit no n'hi ha cap de triat
 
-  // Número al botó i a cada pestanya: quantes capes hi ha enceses (la imatge de fons, una). Al mapa de vent, només
+  // Número al botó i a la pestanya Meteo: quantes capes del temps hi ha enceses (la imatge de fons, una). Al mapa de vent,
   // les que s'hi veuen (isobares, noms i relleu): la resta són del radar i no s'hi compten.
   const shown = view === 'wind' ? windViewOverlays(overlays)
     : span === 'forecast' ? temperatureForecastOverlays(overlays)
     : isRainForecast ? { ...rainForecastOverlays(overlays), precip: true } : span === 'history' ? satelliteHistoryOverlays(overlays) : overlays;
   const thumbRain = shown.precip && isRainForecast ? 'forecast' : shown.precip;
-  const activeCount = countActiveLayers(shown);
-  const weatherCount = [shown.precip, shown.lightning, shown.isobars, getCloudSource(shown) !== 'none'].filter(Boolean).length;
+  const activeCount = view === 'wind' ? countWindLayers(shown) : countWeatherLayers(shown);
   const activeLabel = t('layersActiveCount', {
     count: activeCount,
     defaultValue_one: '{{count}} capa activa',
@@ -654,7 +769,7 @@ export function RadarLayerMenu({
     {
       key: 'weather', id: ids.tabWeather, panelId: ids.panelWeather, label: t('layersTabWeather', 'Meteo'),
       thumb: <WeatherTabThumb backdrop={backdrop} wind={view === 'wind'} rain={thumbRain} lightning={shown.lightning} isobars={shown.isobars} />,
-      sub: activeShort(weatherCount)
+      sub: activeShort(activeCount)
     },
     {
       key: 'map', id: ids.tabMap, panelId: ids.panelMap, label: t('layersTabMap', 'Mapa'),
@@ -662,29 +777,7 @@ export function RadarLayerMenu({
       sub: baseLayers[activeBaseLayer]?.name ?? ''
     }
   ];
-  // Temperatura: a 2 m, a 850 hPa o a 500 hPa (només al radar: el mapa de vent no la dibuixa). Els dos nivells en
-  // alçada són dos interruptors (Overlays): en triar-ne un, l'altre s'apaga.
-  const tempLevel = tempLevelOf(overlays);
-  const selectTempLevel = (next: TempLevel) => {
-    if (overlays.temperatureUpper !== (next === 'upper')) toggleOverlay('temperatureUpper');
-    if (overlays.temperatureMid !== (next === 'mid')) toggleOverlay('temperatureMid');
-  };
-  const temperatureLevel = (
-    <div className="space-y-1.5">
-      <h3 id={ids.temperature} className="text-xs font-semibold text-slate-300">{t('cloudsTemperature', 'Temperatura')}</h3>
-      <Segmented<TempLevel>
-        label={t('tempLevelLabel', 'Nivell de la temperatura')}
-        options={[
-          { value: 'surface', label: t('tempLevelSurface', 'En superfície'), sub: t('tempLevelSurfaceSub', 'a 2 m') },
-          { value: 'mid', label: t('tempLevelMid', '850 hPa'), sub: t('tempLevelMidSub', 'uns 1.500 m') },
-          { value: 'upper', label: t('tempLevelUpper', '500 hPa'), sub: t('tempLevelUpperSub', 'uns 5.500 m') }
-        ]}
-        value={tempLevel}
-        onChange={selectTempLevel}
-      />
-    </div>
-  );
-  // Isobares: pressió a nivell del mar o isohipses de 500 hPa (al radar i al vent).
+  // Al vent, el nivell de les isobares: la pressió a nivell del mar o les isohipses de 500 hPa. Al radar, són a «En altura».
   const isobarLevel = (
     <div className="space-y-1.5">
       <h3 id={ids.isobars} className="text-xs font-semibold text-slate-300">{t('layerIsobarsShort', 'Isobares')}</h3>
@@ -700,6 +793,9 @@ export function RadarLayerMenu({
       />
     </div>
   );
+  // Què hi ha encès a «En altura», per llegir-ho sense obrir-la.
+  const isohypsesName = t('layerIsohypsesShort', 'Isohipses');
+  const aloftActive = [aloftOptions.find(({ value }) => value === backdrop)?.label, hasIsohypses && isohypsesName].filter(Boolean).join(' · ');
   const panelClass =
     'flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-[max(env(safe-area-inset-bottom,16px),16px)] space-y-4 [scrollbar-width:thin] [scrollbar-color:rgba(6,182,212,0.4)_transparent]';
 
@@ -844,82 +940,48 @@ export function RadarLayerMenu({
                 >
                   {t('layersBackdropTitle', 'Imatge de fons')}
                 </SectionTitle>
-                <div role="radiogroup" aria-labelledby={ids.backdrop} aria-describedby={ids.backdropDesc} className="grid grid-cols-3 gap-2">
-                  {backdropOptions.map(({ value, label }, i) => (
-                    <PictureOption
-                      key={value}
-                      label={label}
-                      picture={PICTURES[value]}
-                      selected={backdrop === value}
-                      tabbable={backdrop === value}
-                      onSelect={() => selectBackdrop(value)}
-                      onKeyDown={(e) => moveWithArrows(e, i, backdropOptions.length, (next) => selectBackdrop(backdropOptions[next].value))}
-                    />
-                  ))}
+                <div role="radiogroup" aria-labelledby={ids.backdrop} aria-describedby={isAloft ? undefined : ids.backdropDesc} className="grid grid-cols-3 gap-2">
+                  {renderBackdrops(mainOptions)}
                 </div>
-                <p id={ids.backdropDesc} className="mt-2 px-0.5 text-xs leading-snug text-slate-400">
-                  {backdropDesc}
-                </p>
+                {!isAloft && (
+                  <p id={ids.backdropDesc} className="mt-2 px-0.5 text-xs leading-snug text-slate-400">
+                    {backdropDesc}
+                  </p>
+                )}
+                {backdrop === 'clouds' && (
+                  <div className="mt-2">
+                    <Segmented
+                      label={t('cloudsModeLabel', 'Com es veuen els núvols')}
+                      options={[
+                        { value: false, label: t('cloudsModeIr', 'Infraroig'), sub: t('cloudsModeIrSub', 'es veu el mapa') },
+                        { value: true, label: t('cloudsModeColour', 'Color'), sub: t('cloudsModeColourSub', 'com una foto') }
+                      ]}
+                      value={isColour}
+                      onChange={setCloudsInColour}
+                    />
+                  </div>
+                )}
               </section>
 
-              {/* Opcions de la capa triada, sempre aquí */}
-              {(backdrop === 'hd' || backdrop === 'temperature' || overlays.isobars) && (
-                <section className="rounded-2xl bg-white/[0.035] border border-white/10 p-3 space-y-3">
-                  {backdrop === 'hd' && (
-                    <div className="space-y-1.5">
-                      <h3 id={ids.hd} className="text-xs font-semibold text-slate-300">{t('hdSatelliteLabel', 'Satèl·lit HD')}</h3>
-                      <div role="radiogroup" aria-labelledby={ids.hd} className="grid grid-cols-3 gap-1.5">
-                        {HD_AGENCIES.map((agency, i) => {
-                          const selected = cloudSource === agency;
-                          const isHome = agency === homeHdAgency;
-                          return (
-                            <button
-                              key={agency}
-                              type="button"
-                              role="radio"
-                              aria-checked={selected}
-                              tabIndex={selected ? 0 : -1}
-                              onClick={() => { if (!selected) setCloudSource(agency); }}
-                              onKeyDown={(e) => moveWithArrows(e, i, HD_AGENCIES.length, (next) => setCloudSource(HD_AGENCIES[next]))}
-                              title={isHome ? t('hdCoversYou', 'Cobreix la teva zona') : undefined}
-                              className={`min-h-[48px] px-1.5 py-1 flex flex-col items-center justify-center rounded-xl border leading-tight transition-colors ${FOCUS} ${
-                                selected ? 'bg-cyan-500/15 border-cyan-400/60 text-cyan-50' : 'bg-black/30 border-white/10 text-slate-300 hover:bg-white/[0.06] hover:text-white'
-                              }`}
-                            >
-                              <span className="flex items-center gap-1 text-[13px] font-semibold">
-                                {HD_NAMES[agency]}
-                                {isHome && (
-                                  <>
-                                    <MapPin className="w-3 h-3 text-cyan-300" aria-hidden="true" />
-                                    <span className="sr-only">{`, ${t('hdCoversYou', 'Cobreix la teva zona')},`}</span>
-                                  </>
-                                )}
-                              </span>
-                              {' '}
-                              <span className={`text-[11px] ${selected ? 'text-cyan-200/90' : 'text-slate-400'}`}>{hdRegions[agency]}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                      {hdModeAvailable ? (
-                        <Segmented
-                          label={t('hdModeLabel', 'Mode del satèl·lit HD')}
-                          options={[
-                            { value: false, label: t('hdModeIr', 'Infraroig') },
-                            { value: true, label: t('hdModeColour', 'Color') }
-                          ]}
-                          value={overlays.hdColour}
-                          onChange={() => toggleOverlay('hdColour')}
-                        />
-                      ) : (
-                        <p className="px-0.5 text-xs leading-snug text-slate-400">{t('hdIrOnly', 'Himawari només té infraroig')}</p>
-                      )}
-                    </div>
-                  )}
-                  {backdrop === 'temperature' && temperatureLevel}
-                  {overlays.isobars && isobarLevel}
-                </section>
-              )}
+              <AloftFold
+                id={ids.aloft}
+                title={t('layersAloftTitle', 'En altura')}
+                summary={aloftActive || t('layersAloftSub', "Masses d'aire, 850 i 500 hPa")}
+                active={aloftActive !== ''}
+              >
+                <div role="radiogroup" aria-labelledby={`${ids.aloft}-title`} aria-describedby={isAloft ? ids.aloftDesc : undefined} className="grid grid-cols-3 gap-2">
+                  {renderBackdrops(aloftOptions)}
+                </div>
+                {isAloft && <p id={ids.aloftDesc} className="px-0.5 text-xs leading-snug text-slate-400">{backdropDesc}</p>}
+                <IsohypsesRow
+                  id={`${uid}-isohypses`}
+                  label={isohypsesName}
+                  sub={t('layerIsohypsesSub', 'Altura dels 500 hPa')}
+                  desc={t('layerIsohypsesDesc', "L'altura del nivell de 500 hPa, de l'ECMWF, en decàmetres: hi surten les vaguades, les dorsals i les DANA")}
+                  on={hasIsohypses}
+                  onClick={() => togglePressure(true)}
+                />
+              </AloftFold>
             </div>
           ) : (
             <div id={ids.panelMap} role="tabpanel" aria-labelledby={ids.tabMap} className={panelClass}>

@@ -1,8 +1,8 @@
 // src/components/radar/MapSpanToggle.tsx
-// Quines hores es miren al radar. Sempre s'obre amb les de les seves imatges (el que ha passat i la projecció, amb la pluja a
-// sobre). «6 dies» és la previsió del model: la de la temperatura, si és la imatge de fons, o la de la pluja, si la capa és
-// encesa. Amb un satèl·lit («Núvols HD» o «Masses d'aire»), «24 h» són les seves imatges de les últimes 24 hores, sense la
-// pluja; llavors les hores del radar es diuen «2 h».
+// Quines hores es miren al radar. Sempre s'obre amb «Ara», les de les seves imatges (el que ha passat i la projecció, amb la
+// pluja a sobre). «6 dies» és la previsió del model: la de la temperatura, si és la imatge de fons, o la de la pluja, si la
+// capa és encesa. Amb els «Núvols» o les «Masses d'aire», «24 h» són les seves imatges de les últimes 24 hores, sense la pluja.
+// Fins a la v3.92.0, «Ara» es deia «Radar» o «2 h» segons què hi havia al costat.
 import { useTranslation } from '../../i18n';
 import { MapModeToggle } from './MapModeToggle';
 
@@ -23,7 +23,7 @@ export function MapSpanToggle({ span, forecast, history, onChange }: MapSpanTogg
   return (
     <MapModeToggle<MapSpan>
       options={[
-        { value: 'radar', label: history ? t('mapSpanRecent', '2 h') : t('btnRadar', 'Radar') },
+        { value: 'radar', label: t('mapSpanNow', 'Ara') },
         ...(history ? [{ value: 'history' as const, label: t('mapSpanHistory', '24 h'), title: t('radarTitleSubHistory', 'Satèl·lit, últimes 24 h') }] : []),
         ...(forecast ? [{
           value: forecast,

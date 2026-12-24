@@ -1,5 +1,5 @@
 // src/components/radar/SatelliteTimeline.tsx
-// La barra de les últimes 24 hores del satèl·lit («2 h · 24 h»): una imatge per hora fins a l'última publicada. Les columnes diuen
+// La barra de les últimes 24 hores del satèl·lit («Ara · 24 h»): una imatge per hora fins a l'última publicada. Les columnes diuen
 // on era el sol al mig del mapa: de nit, un fil blau; de dia, més altes com més amunt.
 import { useMemo } from 'react';
 import { useTranslation } from '../../i18n';

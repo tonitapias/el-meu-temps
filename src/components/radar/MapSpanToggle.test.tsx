@@ -1,5 +1,5 @@
 // src/components/radar/MapSpanToggle.test.tsx
-// «Radar · 6 dies» i «2 h · 24 h · 6 dies»: quin està triat es diu al lector de pantalla, i tocar l'altre el tria.
+// «Ara · 24 h · 6 dies»: quin està triat es diu al lector de pantalla, i tocar l'altre el tria.
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MapSpanToggle } from './MapSpanToggle';
@@ -13,27 +13,27 @@ describe('MapSpanToggle', () => {
     const onChange = vi.fn();
     render(<MapSpanToggle span="radar" forecast="forecast" history={false} onChange={onChange} />);
     expect(screen.getByRole('group', { name: CA.mapSpanLabel })).toBeInTheDocument();
-    expect(names()).toEqual([CA.btnRadar, CA.mapSpanForecast]);
-    expect(screen.getByRole('button', { name: CA.btnRadar })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByRole('button', { name: CA.btnRadar }));
+    expect(names()).toEqual([CA.mapSpanNow, CA.mapSpanForecast]);
+    expect(screen.getByRole('button', { name: CA.mapSpanNow })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: CA.mapSpanNow }));
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: CA.mapSpanForecast }));
     expect(onChange).toHaveBeenCalledWith('forecast');
   });
 
-  it('amb un satèl·lit i sense la pluja, «2 h» i «24 h»', () => {
+  it('amb un satèl·lit i sense la pluja, «Ara» i «24 h»', () => {
     const onChange = vi.fn();
     render(<MapSpanToggle span="history" forecast={null} history onChange={onChange} />);
-    expect(names()).toEqual([CA.mapSpanRecent, CA.mapSpanHistory]);
+    expect(names()).toEqual([CA.mapSpanNow, CA.mapSpanHistory]);
     expect(screen.getByRole('button', { name: CA.mapSpanHistory })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByRole('button', { name: CA.mapSpanRecent }));
+    fireEvent.click(screen.getByRole('button', { name: CA.mapSpanNow }));
     expect(onChange).toHaveBeenCalledWith('radar');
   });
 
   it('amb un satèl·lit i la pluja, totes tres, i «6 dies» diu de què és la previsió', () => {
     const onChange = vi.fn();
     render(<MapSpanToggle span="radar" forecast="rain" history onChange={onChange} />);
-    expect(names()).toEqual([CA.mapSpanRecent, CA.mapSpanHistory, CA.mapSpanForecast]);
+    expect(names()).toEqual([CA.mapSpanNow, CA.mapSpanHistory, CA.mapSpanForecast]);
     const forecast = screen.getByRole('button', { name: CA.mapSpanForecast });
     expect(forecast).toHaveAttribute('title', CA.radarTitleSubRain);
     fireEvent.click(forecast);

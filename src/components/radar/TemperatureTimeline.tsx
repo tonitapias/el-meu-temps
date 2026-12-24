@@ -1,5 +1,5 @@
 // src/components/radar/TemperatureTimeline.tsx
-// Barra de previsió de la temperatura («Radar · 6 dies»): la de 2 m, la de 850 hPa o la de 500 hPa al punt que llegeix la
+// Barra de previsió de la temperatura («Ara · 6 dies»): la de 2 m, la de 850 hPa o la de 500 hPa al punt que llegeix la
 // barra, amb els colors del mapa. A cada hora, columnes més altes com més càlid és respecte dels altres dies.
 import { useMemo } from 'react';
 import { useTranslation } from '../../i18n';

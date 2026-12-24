@@ -233,7 +233,7 @@ export function RadarLegend({
               <li key={key} className="flex items-center gap-1.5 whitespace-nowrap">
                 <span aria-hidden="true" className="w-6 h-1.5 rounded-sm shrink-0" style={{ background: gradient }} />
                 {key === 'cold' ? t('legendAirmassCold', 'Aire fred')
-                  : key === 'dry' ? t('legendAirmassDry', "Aire sec d'alçada")
+                  : key === 'dry' ? t('legendAirmassDry', 'Aire sec en altura')
                     : t('legendAirmassWarm', 'Aire càlid')}
               </li>
             ))}
@@ -344,7 +344,7 @@ export function RadarLegend({
             <span aria-hidden="true">·</span>
             <b className="text-[12px] font-bold text-rose-400">{t('isobarLowLetter', 'B')}</b> {t('legendIsobarsLow', 'baixa')}
             <span aria-hidden="true">·</span>
-            {isobarUpper ? t('legendIsohypsesCentre', 'alçada al centre') : t('legendIsobarsCentre', 'pressió al centre')}
+            {isobarUpper ? t('legendIsohypsesCentre', 'altura al centre') : t('legendIsobarsCentre', 'pressió al centre')}
           </span>
         </div>
       )}

@@ -15,12 +15,15 @@ import {
   getBlackMarbleUrl,
   getCloudSource,
   hdAgencyForPoint,
+  hdCoversPoint,
   tempLevelOf,
   airmassRestSlot,
   airmassSourceForPoint,
   seesAirmassRest,
   computeAirmassSlot,
   withCloudSatellite,
+  withHdAgency,
+  type HdView,
   isMeteosatOnlyView,
   type AirmassSource,
   type HdAgency,
@@ -136,7 +139,7 @@ interface RadarMapProps {
   setShowLayerMenu: Dispatch<SetStateAction<boolean>>;
   /** Minuts de projecció que hi ha després de l'última imatge del radar (0, cap): per a la capçalera del modal. */
   onProjectionChange?: (minutes: number) => void;
-  /** Quines hores es miren al radar («Radar · 6 dies», «2 h · 24 h»): també per a la capçalera. */
+  /** Quines hores es miren al radar («Ara · 24 h · 6 dies»): també per a la capçalera. */
   onSpanChange?: (span: MapSpan) => void;
   /** El fus del lloc consultat: totes les hores del mapa són les d'allà, també amb el mapa mogut. Sense, el del dispositiu. */
   zone?: ZoneCtx;
@@ -195,8 +198,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   }), [t]);
 
   // Estats UI Locals
-  // Les capes s'obren com l'usuari les va deixar (radarLayerPrefs); el
-  // satèl·lit HD, el que cobreix aquest lloc.
+  // Les capes s'obren com l'usuari les va deixar (radarLayerPrefs).
   const [initialLayers] = useState(() => loadRadarLayers(lat, lon));
   const [activeBaseLayer, setActiveBaseLayer] = useState<BaseLayerType>(initialLayers.base);
   const [showAttribution, setShowAttribution] = useState(false);
@@ -212,10 +214,17 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   if (forecastAtSec !== null && !canForecast) setForecastAtSec(null);
   const isForecast = canForecast && forecastAtSec !== null;
   const isRain = isForecast && !canTemperature;
-  // «2 h · 24 h»: amb un satèl·lit de fons («Núvols HD» o «Masses d'aire»), la barra passa a les seves imatges de les últimes 24
-  // hores. També s'obre sempre amb les 2 h, i en treure el satèl·lit hi torna.
-  const canHistory = !isWind && hasSatelliteHistory(overlays);
+  // On mira el mapa: el lloc consultat en obrir-se, i després l'efecte 2d. En depèn d'on surten els «Núvols»: en infraroig,
+  // Meteosat mentre el mapa només veu la seva zona, i l'IR global a la resta (useCloudSatellite); en color i a les últimes 24 h,
+  // el satèl·lit HD que veu millor el centre, si hi arriba (`covered`; a l'Índia i a l'Àrtic, cap).
+  const [cloudView, setCloudView] = useState<CloudView & HdView>(() => {
+    const nearest = hdAgencyForPoint(lat, lon);
+    return { meteosatOnly: isMeteosatOnlyView([lon, lat, lon, lat]), nearest, covered: hdCoversPoint(nearest, lat, lon) };
+  });
+  // «Ara · 24 h»: amb els «Núvols» o les «Masses d'aire» de fons, la barra passa a les seves imatges de les últimes 24 hores.
+  // S'obre sempre amb «Ara», i en treure la imatge hi torna. Un cop a les 24 h, moure el mapa on no hi ha satèl·lit no en treu.
   const [historyOn, setHistoryOn] = useState(false);
+  const canHistory = !isWind && hasSatelliteHistory(overlays) && (overlays.airmass || cloudView.covered || historyOn);
   if (historyOn && !canHistory) setHistoryOn(false);
   const isHistory = canHistory && historyOn;
   const span: MapSpan = isRain ? 'rain' : isForecast ? 'forecast' : isHistory ? 'history' : 'radar';
@@ -224,38 +233,36 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   // colors (ja no quadraven amb la llegenda) i tornaven fosques les isobares i els noms, que es perdien sobre el blau.
   // La preferència de l'usuari no canvia: en tornar al radar, hi és.
   const mapBase: BaseLayerType = isWind ? 'dark' : activeBaseLayer;
-  // Satèl·lit HD de la ubicació consultada: el que el menú tria en passar a HD.
-  const homeHdAgency = useMemo(() => hdAgencyForPoint(lat, lon), [lat, lon]);
   // El que ha triat l'usuari, o les capes del mapa de vent. El menú i les preferències, sempre `overlays`; la càmera,
-  // aquestes: el satèl·lit dels «Núvols» el posa l'app i no ha de moure el mapa.
-  const chosenOverlays = useMemo(
+  // `cameraOverlays`: el satèl·lit dels «Núvols» el posa l'app segons on mira el mapa, i no l'ha de moure.
+  const cameraOverlays = useMemo(
     () => (isWind ? windViewOverlays(overlays) : isRain ? rainForecastOverlays(overlays) : isForecast ? temperatureForecastOverlays(overlays)
       : isHistory ? satelliteHistoryOverlays(overlays) : overlays),
     [isWind, isRain, isForecast, isHistory, overlays]);
-  // «Núvols»: Meteosat mentre el mapa només veu la seva zona, i l'IR global a la resta (useCloudSatellite). On mira el
-  // mapa: el lloc consultat en obrir-se, i després l'efecte 2d.
+  const chosenOverlays = useMemo(() => withHdAgency(cameraOverlays, cloudView), [cameraOverlays, cloudView]);
   const wantsClouds = getCloudSource(chosenOverlays) === 'global';
-  const [cloudView, setCloudView] = useState<CloudView>(() => ({
-    meteosatOnly: isMeteosatOnlyView([lon, lat, lon, lat]), nearest: hdAgencyForPoint(lat, lon)
-  }));
   const { timelineRef: hdTimelineRef, version: hdTimelineVersion, state: hdTimeline } = useHdTimeline(
     chosenOverlays.hdMeteosat || (wantsClouds && (cloudView.meteosatOnly || cloudView.nearest === 'meteosat')));
-  const { satellite: cloudSatellite, withoutGlobal: withoutGlobalClouds } = useCloudSatellite({
+  const { satellite: liveCloudSatellite, withoutGlobal: withoutGlobalClouds } = useCloudSatellite({
     data: radarData, lat, lon, chosen: chosenOverlays, view: cloudView, meteosat: hdTimeline
   });
+  // Amb les 24 h, sempre un satèl·lit HD: l'IR global no té imatges de tan enrere.
+  const cloudSatellite = isHistory && wantsClouds ? cloudView.nearest : liveCloudSatellite;
   // El que es dibuixa.
   const mapOverlays = useMemo(() => (cloudSatellite ? withCloudSatellite(chosenOverlays, cloudSatellite) : chosenOverlays), [chosenOverlays, cloudSatellite]);
   const viewRef = useRef<RadarMapView>(view);
   const spanRef = useRef(span);
+  const hdViewRef = useRef<HdView>(cloudView);
   const cloudSatelliteRef = useRef<HdAgency | null>(cloudSatellite);
   const withoutGlobalCloudsRef = useRef(withoutGlobalClouds);
-  const forMap = useCallback((o: Overlays) => {
+  const forMap = useCallback((choice: Overlays) => {
+    const o = withHdAgency(choice, hdViewRef.current);
     if (viewRef.current === 'wind') return windViewOverlays(o);
     if (spanRef.current === 'forecast' || spanRef.current === 'rain') {
       if (o.airmass && o.airmassSurface) return temperatureForecastOverlays(o);
       if (canShowRainForecast(o)) return rainForecastOverlays(o);
     }
-    if (spanRef.current === 'history' && hasSatelliteHistory(o)) return satelliteHistoryOverlays(o);
+    if (spanRef.current === 'history' && hasSatelliteHistory(o)) return withCloudSatellite(satelliteHistoryOverlays(o), hdViewRef.current.nearest);
     return cloudSatelliteRef.current ? withCloudSatellite(o, cloudSatelliteRef.current) : o;
   }, []);
 
@@ -394,7 +401,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     lat,
     lon,
     activeBaseLayer,
-    overlays: chosenOverlays,
+    overlays: cameraOverlays,
     styleReadyRef,
     jet: jetOn
   });
@@ -434,8 +441,8 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   // Barra de les últimes 24 h del satèl·lit. L'hora triada es desa en segons: en canviar de satèl·lit o entre infraroig i color
   // l'última imatge és una altra, i es queda a l'hora que es mirava. null, l'última: si en surt una de nova, s'hi posa sola.
   const satelliteTrack = useMemo(
-    () => (isHistory ? satelliteTrackOf(chosenOverlays, { meteosat: hdTimeline, goes: goesTimeline, himawari: himawariTimeline, airmass: airmassTimeline }, airmassSource) : null),
-    [isHistory, chosenOverlays, hdTimeline, goesTimeline, himawariTimeline, airmassTimeline, airmassSource]);
+    () => (isHistory ? satelliteTrackOf(mapOverlays, { meteosat: hdTimeline, goes: goesTimeline, himawari: himawariTimeline, airmass: airmassTimeline }, airmassSource) : null),
+    [isHistory, mapOverlays, hdTimeline, goesTimeline, himawariTimeline, airmassTimeline, airmassSource]);
   const satelliteSteps = useMemo(() => (satelliteTrack ? satelliteHistorySteps(satelliteTrack) : NO_STEPS), [satelliteTrack]);
   const [satelliteSelSec, setSatelliteSelSec] = useState<number | null>(null);
   const [satellitePlaying, setSatellitePlaying] = useState(false);
@@ -505,7 +512,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   }, []);
   // A 6 dies, triar un satèl·lit és voler-lo veure: es torna al radar. Amb la temperatura o sense fons, es continua a la previsió.
   const pickBackdrop = useCallback((next: Backdrop) => {
-    if (isForecast && next !== 'temperature' && next !== 'none') changeSpan('radar');
+    if (isForecast && (next === 'clouds' || next === 'airmass')) changeSpan('radar');
   }, [isForecast, changeSpan]);
   const surfaceTemp = useSurfaceTemperature({
     mapRef,
@@ -755,13 +762,14 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   useEffect(() => {
     viewRef.current = view;
     spanRef.current = span;
+    hdViewRef.current = cloudView;
     cloudSatelliteRef.current = cloudSatellite;
     withoutGlobalCloudsRef.current = withoutGlobalClouds;
     overlaysRef.current = mapOverlays;
     historyShownRef.current = historyShown;
     animationOverlaysRef.current = historyShown ? withoutSatellites(mapOverlays) : mapOverlays;
     chosenOverlaysRef.current = chosenOverlays;
-  }, [view, span, cloudSatellite, withoutGlobalClouds, mapOverlays, historyShown, chosenOverlays]);
+  }, [view, span, cloudView, cloudSatellite, withoutGlobalClouds, mapOverlays, historyShown, chosenOverlays]);
 
   useEffect(() => {
     syncLayersState(
@@ -771,7 +779,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
       currentFrameIndexRef.current,
       radarFramesRef.current.length
     );
-    // `withoutGlobalClouds`: amb els «Núvols HD», en sortir de la zona de Meteosat cal l'IR global i les capes no canvien.
+    // `withoutGlobalClouds`: amb els núvols en color, en sortir de la zona de Meteosat cal l'IR global i les capes no canvien.
     // `historyShown`: amb la primera imatge de les 24 h al mapa, l'animació deixa anar el seu satèl·lit.
   }, [mapBase, mapOverlays, withoutGlobalClouds, historyShown, webglKey, syncLayersState, applyFrameVisibility, currentFrameIndexRef, radarFramesRef]);
 
@@ -803,8 +811,10 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
       const bounds = map.getBounds();
       const meteosatOnly = !!bounds && isMeteosatOnlyView([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]);
       const nearest = hdAgencyForPoint(centerLat, lng);
+      const covered = hdCoversPoint(nearest, centerLat, lng);
       setRestInView(!!bounds && seesAirmassRest([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]));
-      setCloudView((prev) => (prev.meteosatOnly === meteosatOnly && prev.nearest === nearest ? prev : { meteosatOnly, nearest }));
+      setCloudView((prev) => (prev.meteosatOnly === meteosatOnly && prev.nearest === nearest && prev.covered === covered
+        ? prev : { meteosatOnly, nearest, covered }));
       const next = airmassSourceForPoint(centerLat, lng);
       setAirmassSource(next);
     };
@@ -1016,7 +1026,8 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
         toggleOverlay={toggleOverlay}
         cloudSource={getCloudSource(overlays)}
         setCloudSource={setCloudSource}
-        homeHdAgency={homeHdAgency}
+        hdAgency={cloudView.nearest}
+        hdCovered={cloudView.covered}
         airmassSource={airmassSource}
         cloudSatellite={cloudSatellite}
         baseLayers={BASE_LAYERS}
@@ -1042,8 +1053,9 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
         zone={zone}
       />}
 
-      {/* A l'altura de la llegenda, a la dreta: a sobre de la barra de temps. */}
-      <div className="absolute bottom-[calc(max(env(safe-area-inset-bottom,24px),24px)+72px)] [@media(min-width:640px)_and_(min-height:500px)]:bottom-[calc(max(env(safe-area-inset-bottom,24px),24px)+84px)] right-[max(env(safe-area-inset-right,10px),10px)] z-[999] flex flex-col items-end gap-2 pointer-events-none">
+      {/* A l'altura de la llegenda, a la dreta: a sobre de la barra de temps. En un portàtil, el menú de capes obert arribava
+          fins aquí i tapava mig selector d'hores: s'aparta a la seva esquerra (16 + 64 + 8 + 400 px, i 8 de marge). */}
+      <div className={`absolute bottom-[calc(max(env(safe-area-inset-bottom,24px),24px)+72px)] [@media(min-width:640px)_and_(min-height:500px)]:bottom-[calc(max(env(safe-area-inset-bottom,24px),24px)+84px)] right-[max(env(safe-area-inset-right,10px),10px)] ${showLayerMenu && !isWind ? '[@media(min-width:1024px)_and_(max-height:960px)]:right-[496px]' : ''} z-[999] flex flex-col items-end gap-2 pointer-events-none`}>
         {isWind
           ? windIndex > 0 && <BackToNowButton onClick={() => seekWind(0)} />
           : isForecast ? tempIndex > 0 && <BackToNowButton onClick={() => seekTemp(0)} />
