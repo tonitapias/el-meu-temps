@@ -44,10 +44,10 @@ export type DetailCardId = DetailCardInput['id'];
 
 // Els noms, els mateixos (o gairebé) que el títol visible de cada giny, perquè qui el diu en veu alta el trobi.
 const NAMES: Record<Language, Record<DetailCardId, string>> = {
-  ca: { temperature: 'Temperatura', wind: 'Vent', uv: 'Índex UV', visibility: 'Visibilitat', cloudLayers: 'Capes de núvols', pressure: 'Pressió', dewPoint: 'Punt de rosada', cape: 'CAPE', aqi: "Qualitat de l'aire", moon: 'Fase lunar', sun: 'Cicle solar', snowLevel: 'Cota de neu' },
-  es: { temperature: 'Temperatura', wind: 'Viento', uv: 'Índice UV', visibility: 'Visibilidad', cloudLayers: 'Capas de nubes', pressure: 'Presión', dewPoint: 'Punto de rocío', cape: 'CAPE', aqi: 'Calidad del aire', moon: 'Fase lunar', sun: 'Ciclo solar', snowLevel: 'Cota de nieve' },
-  en: { temperature: 'Temperature', wind: 'Wind', uv: 'UV index', visibility: 'Visibility', cloudLayers: 'Cloud layers', pressure: 'Pressure', dewPoint: 'Dew point', cape: 'CAPE', aqi: 'Air quality', moon: 'Moon phase', sun: 'Sun cycle', snowLevel: 'Snow level' },
-  fr: { temperature: 'Température', wind: 'Vent', uv: 'Indice UV', visibility: 'Visibilité', cloudLayers: 'Couches nuageuses', pressure: 'Pression', dewPoint: 'Point de rosée', cape: 'CAPE', aqi: "Qualité de l'air", moon: 'Phase lunaire', sun: 'Cycle solaire', snowLevel: 'Limite neige' },
+  ca: { temperature: 'Temperatura', wind: 'Vent', uv: 'Índex UV', visibility: 'Visibilitat', cloudLayers: 'Capes de núvols', pressure: 'Pressió', dewPoint: 'Punt de rosada', cape: 'Risc de tempesta', aqi: "Qualitat de l'aire", moon: 'Fase lunar', sun: 'Cicle solar', snowLevel: 'Cota de neu' },
+  es: { temperature: 'Temperatura', wind: 'Viento', uv: 'Índice UV', visibility: 'Visibilidad', cloudLayers: 'Capas de nubes', pressure: 'Presión', dewPoint: 'Punto de rocío', cape: 'Riesgo de tormenta', aqi: 'Calidad del aire', moon: 'Fase lunar', sun: 'Ciclo solar', snowLevel: 'Cota de nieve' },
+  en: { temperature: 'Temperature', wind: 'Wind', uv: 'UV index', visibility: 'Visibility', cloudLayers: 'Cloud layers', pressure: 'Pressure', dewPoint: 'Dew point', cape: 'Storm risk', aqi: 'Air quality', moon: 'Moon phase', sun: 'Sun cycle', snowLevel: 'Snow level' },
+  fr: { temperature: 'Température', wind: 'Vent', uv: 'Indice UV', visibility: 'Visibilité', cloudLayers: 'Couches nuageuses', pressure: 'Pression', dewPoint: 'Point de rosée', cape: "Risque d'orage", aqi: "Qualité de l'air", moon: 'Phase lunaire', sun: 'Cycle solaire', snowLevel: 'Limite neige' },
 };
 
 const SUN_EVENT: Record<Language, Record<NextSunEvent['kind'], string>> = {
@@ -89,7 +89,7 @@ const withValue = (input: DetailCardInput, lang: Language): string | null => {
     case 'dewPoint':
       return isNum(input.celsius) ? `${name} ${Math.round(input.celsius)}°` : null;
     case 'cape':
-      return isNum(input.jkg) ? `${name} ${Math.round(input.jkg)} J/kg` : null;
+      return isNum(input.jkg) ? `${name}, CAPE ${Math.round(input.jkg)} J/kg` : null;
     case 'aqi': {
       const aqi = extractAqiData(input.current);
       if (!aqi) return null;

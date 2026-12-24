@@ -65,7 +65,7 @@ describe('DetailWidgetsGrid → nom accessible de cada targeta', () => {
         renderGrid(weather, { ids: ['pressure', 'aqi', 'cape', 'snowLevel'], aqi: { current: { european_aqi: 23 } }, freezingLevel: 1500 });
         expect(screen.getByRole('button', { name: 'Pressió 1008 hPa · Detall' })).toBeTruthy();
         expect(screen.getByRole('button', { name: "Qualitat de l'aire raonable · Detall" })).toBeTruthy();
-        expect(within(screen.getByRole('button', { name: 'CAPE 140 J/kg · Detall' })).getByText('140')).toBeTruthy();
+        expect(within(screen.getByRole('button', { name: 'Risc de tempesta, CAPE 140 J/kg · Detall' })).getByText('140')).toBeTruthy();
         expect(within(screen.getByRole('button', { name: 'Cota de neu 1200 m · Detall' })).getByText('1200')).toBeTruthy();
     });
 
@@ -79,7 +79,7 @@ describe('DetailWidgetsGrid → nom accessible de cada targeta', () => {
         renderGrid(empty, { ids: ['temperature', 'wind', 'uv', 'visibility', 'cloudLayers', 'pressure', 'dewPoint', 'cape', 'aqi'] });
         expect(screen.getAllByRole('button').map(b => b.getAttribute('aria-label'))).toEqual([
             'Temperatura · Detall', 'Vent · Detall', 'Índex UV · Detall', 'Visibilitat · Detall', 'Capes de núvols · Detall',
-            'Pressió · Detall', 'Punt de rosada · Detall', 'CAPE · Detall', "Qualitat de l'aire · Detall",
+            'Pressió · Detall', 'Punt de rosada · Detall', 'Risc de tempesta · Detall', "Qualitat de l'aire · Detall",
         ]);
     });
 });

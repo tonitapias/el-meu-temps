@@ -3,15 +3,16 @@ import { VisibilityWidgetProps } from './widgetTypes';
 import { WIDGET_BASE_STYLE, CARD_VEIL, TITLE_STYLE, MATRIX_BG } from './widgetStyles';
 import { WEATHER_THRESHOLDS } from '../../constants/weatherConfig';
 import { formatVisibilityKm } from '../../utils/visibilityDisplay';
+import { VISIBILITY_LEVEL_LABEL, visibilityLevel } from '../../utils/visibilityLevel';
 
 const { VISIBILITY } = WEATHER_THRESHOLDS;
 
 // Diccionari Tàctic Local per a Risc Zero
 const VIS_TRANS = {
-  ca: { title: "VISIBILITAT", excellent: "Excel·lent", good: "Bona", haze: "Calitja", fog: "Boira", nodata: "SENSE DADES" },
-  en: { title: "VISIBILITY", excellent: "Excellent", good: "Good", haze: "Haze", fog: "Fog", nodata: "NO DATA" },
-  es: { title: "VISIBILIDAD", excellent: "Excelente", good: "Buena", haze: "Calima", fog: "Niebla", nodata: "SIN DATOS" },
-  fr: { title: "VISIBILITÉ", excellent: "Excellente", good: "Bonne", haze: "Brumes", fog: "Brouillard", nodata: "PAS DE DONNÉES" }
+  ca: { title: "VISIBILITAT", nodata: "SENSE DADES" },
+  en: { title: "VISIBILITY", nodata: "NO DATA" },
+  es: { title: "VISIBILIDAD", nodata: "SIN DATOS" },
+  fr: { title: "VISIBILITÉ", nodata: "PAS DE DONNÉES" }
 };
 
 export const VisibilityWidget = ({ visibility, bound = null, lang = 'ca' }: VisibilityWidgetProps) => {
@@ -26,7 +27,8 @@ export const VisibilityWidget = ({ visibility, bound = null, lang = 'ca' }: Visi
   const visibilityKm = hasValidData ? formatVisibilityKm(safeVis, bound, safeLang) : '--';
   
   // Lògica d'estat visual
-  let status = t.nodata;
+  // El nom de la banda, el mateix que a la fila de la llista del Detall (utils/visibilityLevel.ts).
+  const status = hasValidData ? VISIBILITY_LEVEL_LABEL[safeLang][visibilityLevel(safeVis)] : t.nodata;
   let blurClass = "opacity-20"; 
   let colorClass = "text-slate-400";
   let progress = 0;
@@ -35,28 +37,24 @@ export const VisibilityWidget = ({ visibility, bound = null, lang = 'ca' }: Visi
 
   if (hasValidData) {
     if (safeVis >= VISIBILITY.GOOD) {
-      status = t.excellent;
       blurClass = "blur-none opacity-20";
       colorClass = "text-emerald-400";
       progress = 100;
       bgGlow = "from-emerald-950/10 to-black/80";
       borderColor = "border-emerald-500/20";
     } else if (safeVis >= VISIBILITY.HAZE) {
-      status = t.good;
       blurClass = "blur-[1px] opacity-30";
       colorClass = "text-sky-400";
       progress = 75;
       bgGlow = "from-sky-950/20 to-black/80";
       borderColor = "border-sky-500/20";
     } else if (safeVis >= VISIBILITY.FOG) {
-      status = t.haze;
       blurClass = "blur-[2px] opacity-40";
       colorClass = "text-amber-400";
       progress = 40;
       bgGlow = "from-amber-950/20 to-black/80";
       borderColor = "border-amber-500/20";
     } else {
-      status = t.fog;
       blurClass = "blur-[4px] opacity-60"; 
       colorClass = "text-rose-500";
       progress = 15; // Un mínim visual de barra per ubicar l'indicador

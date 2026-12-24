@@ -34,7 +34,7 @@ describe('buildDetailCardLabel — amb dades', () => {
         expect(buildDetailCardLabel({ id: 'cloudLayers', low: 70, mid: 20, high: 10 }, 'ca')).toBe(`Capes de núvols ${clouds} % · Detall`);
         expect(buildDetailCardLabel({ id: 'cloudLayers', low: 70, mid: 20, high: 10 }, 'en')).toBe(`Cloud layers ${clouds}% · Details`);
         expect(buildDetailCardLabel({ id: 'dewPoint', celsius: 5.4 }, 'ca')).toBe('Punt de rosada 5° · Detall');
-        expect(buildDetailCardLabel({ id: 'cape', jkg: 120.4 }, 'ca')).toBe('CAPE 120 J/kg · Detall');
+        expect(buildDetailCardLabel({ id: 'cape', jkg: 120.4 }, 'ca')).toBe('Risc de tempesta, CAPE 120 J/kg · Detall');
         // Cota = nivell de congelació − 300 m (calculateSnowLevel), en peus amb °F.
         expect(buildDetailCardLabel({ id: 'snowLevel', freezingLevel: 1800, unit: 'C' }, 'ca')).toBe('Cota de neu 1500 m · Detall');
         expect(buildDetailCardLabel({ id: 'snowLevel', freezingLevel: 1800, unit: 'F' }, 'en')).toBe('Snow level 4921 ft · Details');
@@ -53,7 +53,7 @@ describe('buildDetailCardLabel — amb dades', () => {
     });
 
     it('un 0 real és un valor (CAPE 0: atmosfera estable; UV 0: de nit)', () => {
-        expect(buildDetailCardLabel({ id: 'cape', jkg: 0 }, 'ca')).toBe('CAPE 0 J/kg · Detall');
+        expect(buildDetailCardLabel({ id: 'cape', jkg: 0 }, 'ca')).toBe('Risc de tempesta, CAPE 0 J/kg · Detall');
         expect(buildDetailCardLabel({ id: 'uv', index: 0 }, 'ca')).toBe('Índex UV 0,0 · Detall');
     });
 });
@@ -77,7 +77,7 @@ describe('buildDetailCardLabel — sense dades', () => {
     it('només el nom, sense cap xifra', () => {
         expect(EMPTY.map(i => buildDetailCardLabel(i, 'ca'))).toEqual([
             'Temperatura · Detall', 'Vent · Detall', 'Índex UV · Detall', 'Visibilitat · Detall', 'Capes de núvols · Detall',
-            'Pressió · Detall', 'Punt de rosada · Detall', 'CAPE · Detall', "Qualitat de l'aire · Detall", 'Fase lunar · Detall',
+            'Pressió · Detall', 'Punt de rosada · Detall', 'Risc de tempesta · Detall', "Qualitat de l'aire · Detall", 'Fase lunar · Detall',
             'Cicle solar · Detall', 'Cota de neu · Detall',
         ]);
         for (const label of EMPTY.map(i => buildDetailCardLabel(i, 'ca'))) expect(label).not.toMatch(/\d/);

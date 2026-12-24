@@ -94,7 +94,7 @@ export const CapeWidget = ({ capeData = [], currentHourIndex = 0, lang }: CapeWi
                       <CloudOff className="w-4 h-4 text-slate-400" />
                   )}
                   <span className="tracking-wider text-slate-200">
-                    {String(t.capeNowTitle || "CAPE ACTUAL")}
+                    {String(t.capeNowTitle || "RISC DE TEMPESTA")}
                   </span>
               </div>
               

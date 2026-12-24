@@ -28,7 +28,7 @@ import OfflineSnapshotBanner from '../OfflineSnapshotBanner';
 import { MinutelyPreciseChart } from '../WeatherCharts';
 import TabBar from '../tabs/TabBar';
 import { useMinWidth } from '../solar/useMinWidth';
-import { DASHBOARD_TABS, DETAIL_TAB_WIDGETS, panelElementId, tabElementId, type DashboardTab } from '../tabs/dashboardTabs';
+import { DASHBOARD_TABS, panelElementId, tabElementId, type DashboardTab } from '../tabs/dashboardTabs';
 import { pushTabEntryIfNeeded, readTabFromSearch, replaceTabInUrl } from '../tabs/tabHistory';
 import { useTextFieldFocus } from '../tabs/useTextFieldFocus';
 import { SectionSkeleton } from './SectionSkeleton';
@@ -49,13 +49,10 @@ const LightningBanner = lazy(() => import('../LightningBanner'));
 const ForecastSection = lazy(() => import('../ForecastSection'));
 const SmartForecastCharts = lazy(() => import('../SmartForecastCharts'));
 const ConsensusSection = lazy(() => import('../ConsensusSection'));
-const DetailWidgetsGrid = lazy(() => import('../DetailWidgetsGrid'));
+const DetailSections = lazy(() => import('../DetailSections'));
 const SkySection = lazy(() => import('../sky/SkySection'));
 const PlanetExtremesCard = lazy(() => import('../planet/PlanetExtremesCard'));
 
-// Detall: 1 columna al mòbil, 2 a tauleta, 3 a escriptori (la temperatura a dalt i la cota de neu a sota, totes dues a tota
-// l'amplada; entremig, els 8 ginys omplen tres files).
-const DETAIL_GRID_CLASS = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 grid-flow-dense';
 // La pila de cada columna, amb el mateix espai que entre seccions.
 const STACK = 'flex flex-col gap-6 sm:gap-8';
 
@@ -319,14 +316,14 @@ const useWidgetGridProps = () => {
     };
 };
 
-// --- Detall: les condicions d'ara (temperatura, vent, UV, aire, visibilitat, núvols, pressió, rosada, CAPE, cota de neu) --
+// --- Detall: les condicions d'ara; el que destaca, en targetes, i la resta, en una llista (vegeu DetailSections) --------
 const DetailPanel = memo(function DetailPanel() {
     const { state } = useAppContext();
     const gridProps = useWidgetGridProps();
     if (!state.weatherData) return null;
     return (
         <Suspense fallback={<SectionSkeleton />}>
-            <DetailWidgetsGrid weatherData={state.weatherData} ids={DETAIL_TAB_WIDGETS} className={DETAIL_GRID_CLASS} {...gridProps} />
+            <DetailSections weatherData={state.weatherData} {...gridProps} />
         </Suspense>
     );
 });

@@ -129,6 +129,19 @@ export const WEATHER_THRESHOLDS = {
     EXTREME: 90    // > 90 km/h
   },
 
+  // Què destaca a la pestanya Detall (utils/detailHighlights.ts): els límits que no surten d'un altre bloc. La resta: UV >= 3
+  // (OMS), aire «dolent» o pitjor (isAqiAlertLevel), PRESSURE.MODERATE, DEW_POINT.OPPRESSIVE, CAPE.MIN_STORM i boira
+  // confirmada. Un límit que se supera gairebé cada dia no destaca res, i per això dos són més alts del que semblaria
+  // natural (mesurat el 24/12/2026):
+  // - Aire: a Barcelona, un any de CAMS hora a hora, l'índex europeu passa de 40 («moderada») el 64 % de les hores i el
+  //   96 % dels dies; de 60 («dolenta»), l'11 % de les hores. A París, 46 % i 6 %; a Milà, 77 % i 32 %.
+  // - Punt de rosada: a la costa catalana (estacions XEMA, juliol i agost de 2026) arriba a 18° («opressiu») entre el 58 % i
+  //   el 92 % del temps; a 24° («molt opressiu»), el 3 % a Girona, el 16 % al Raval i el 34 % a l'Aldea.
+  DETAIL_HIGHLIGHT: {
+    WIND: 51,              // km/h, vent o ratxes: força 7 de Beaufort, «vent fort» (utils/beaufort.ts)
+    SNOW_ABOVE_PLACE: 500  // m: la cota de neu a menys d'aquesta distància per sobre del lloc
+  },
+
   // Temperatures (ºC) - NOU BLOC PER EVITAR L'ERROR
   TEMP: {
     FREEZING: 0,     // Gelada
