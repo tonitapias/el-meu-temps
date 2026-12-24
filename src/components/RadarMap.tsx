@@ -35,11 +35,13 @@ import { useRadarSources } from '../hooks/useRadarData';
 // 3. COMPONENTS DE UI EXTRETS
 import { RadarOverlays } from './radar/RadarOverlays';
 import { RadarPlaybackControls } from './radar/RadarPlaybackControls';
-import { RadarLayerMenu } from './radar/RadarLayerMenu';
+import { RadarLayerMenu, type Backdrop } from './radar/RadarLayerMenu';
 import { RadarLegend } from './radar/RadarLegend';
 import { WindTimeline } from './radar/WindTimeline';
 import { WindModeToggle } from './radar/WindModeToggle';
 import { TemperatureTimeline } from './radar/TemperatureTimeline';
+import { RainForecastTimeline } from './radar/RainForecastTimeline';
+import { RainForecastBadge } from './radar/RainForecastBadge';
 import { SatelliteTimeline } from './radar/SatelliteTimeline';
 import { MapSpanToggle, type MapSpan } from './radar/MapSpanToggle';
 import { BackToNowButton } from './radar/MapTimeBar';
@@ -60,11 +62,11 @@ import { useIsobars } from '../hooks/radar/useIsobars';
 import { useColdCores } from '../hooks/radar/useColdCores';
 import { useIsotherms } from '../hooks/radar/useIsotherms';
 import { useWindField } from '../hooks/radar/useWindField';
-import { useTemperatureTimeline, useWindTimeline } from '../hooks/radar/useForecastTimeline';
+import { useRainTimeline, useTemperatureTimeline, useWindTimeline } from '../hooks/radar/useForecastTimeline';
 import { useMapPoint } from '../hooks/radar/useMapPoint';
 import { useJetCrashGuard } from '../hooks/radar/useJetCrashGuard';
 import { useRadarPlaceRain } from '../hooks/radar/useRadarPlaceRain';
-import { useTemperaturePlaceSeries, useWindPlaceSeries } from '../hooks/radar/usePlaceSeries';
+import { useRainPlaceSeries, useTemperaturePlaceSeries, useWindPlaceSeries } from '../hooks/radar/usePlaceSeries';
 import { useMapValue } from '../hooks/radar/useMapValue';
 import { useNow } from '../hooks/useNow';
 import { buildRadarTimeline, lastMeasuredSec, RADAR_FRESH_SEC } from '../utils/radarTimeline';
@@ -72,9 +74,10 @@ import type { RadarPalette } from '../utils/rainPalette';
 import { isobarThemeFor } from '../utils/isobars';
 import { TEMP_LEVEL_HPA, type TempLevel } from '../utils/surfaceTemperature';
 import { JET_MAX_ZOOM, windViewOverlays } from '../utils/windField';
+import { canShowRainForecast, rainForecastOverlays, rainForecastThemeFor } from '../utils/rainForecast';
 import { nearestStepIndex, temperatureForecastOverlays } from '../utils/temperatureForecast';
 import { hasSatelliteHistory, satelliteHistoryOverlays, satelliteHistorySteps, satelliteTrackOf, withoutSatellites } from '../utils/satelliteHistory';
-import type { MapProbeKind, MapProbeValue } from '../utils/mapProbe';
+import { rainPeriodText, type MapProbeKind, type MapProbeValue } from '../utils/mapProbe';
 import { MapProbe } from './radar/MapProbe';
 import { MapLoadingNotice } from './radar/MapLoadingNotice';
 import { useDelayedFlag } from '../hooks/useDelayedFlag';
@@ -199,20 +202,23 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   const [showAttribution, setShowAttribution] = useState(false);
   const [overlays, setOverlays] = useState<Overlays>(initialLayers.overlays);
   const isWind = view === 'wind';
-  // «Radar · 6 dies»: amb la temperatura de fons, la barra passa de les imatges del radar a les hores de la previsió. Hi ha
-  // quan s'ha triat (segons: la barra comença a l'hora més propera) o null. En treure la temperatura o passar al mapa de
-  // vent es torna al radar, que sempre s'obre amb el que passa ara.
-  const canForecast = !isWind && overlays.airmass && overlays.airmassSurface;
+  // «6 dies»: la barra passa de les imatges del radar a les hores de la previsió, la de la temperatura si és la imatge de fons
+  // o, si no, la de la pluja si la capa és encesa. Hi ha quan s'ha triat (segons: la barra comença a l'hora més propera) o
+  // null. En treure les dues capes, en triar un satèl·lit (pickBackdrop) o en passar al mapa de vent es torna al radar, que
+  // sempre s'obre amb el que passa ara.
+  const canTemperature = !isWind && overlays.airmass && overlays.airmassSurface;
+  const canForecast = canTemperature || (!isWind && canShowRainForecast(overlays));
   const [forecastAtSec, setForecastAtSec] = useState<number | null>(null);
   if (forecastAtSec !== null && !canForecast) setForecastAtSec(null);
   const isForecast = canForecast && forecastAtSec !== null;
+  const isRain = isForecast && !canTemperature;
   // «2 h · 24 h»: amb un satèl·lit de fons («Núvols HD» o «Masses d'aire»), la barra passa a les seves imatges de les últimes 24
   // hores. També s'obre sempre amb les 2 h, i en treure el satèl·lit hi torna.
   const canHistory = !isWind && hasSatelliteHistory(overlays);
   const [historyOn, setHistoryOn] = useState(false);
   if (historyOn && !canHistory) setHistoryOn(false);
   const isHistory = canHistory && historyOn;
-  const span: MapSpan = isForecast ? 'forecast' : isHistory ? 'history' : 'radar';
+  const span: MapSpan = isRain ? 'rain' : isForecast ? 'forecast' : isHistory ? 'history' : 'radar';
   useEffect(() => { onSpanChange?.(span); }, [span, onSpanChange]);
   // Al mapa de vent, el fons és sempre el fosc: l'estil no surt al menú del vent i el Clar o el Relleu aclarien els
   // colors (ja no quadraven amb la llegenda) i tornaven fosques les isobares i els noms, que es perdien sobre el blau.
@@ -223,8 +229,9 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   // El que ha triat l'usuari, o les capes del mapa de vent. El menú i les preferències, sempre `overlays`; la càmera,
   // aquestes: el satèl·lit dels «Núvols» el posa l'app i no ha de moure el mapa.
   const chosenOverlays = useMemo(
-    () => (isWind ? windViewOverlays(overlays) : isForecast ? temperatureForecastOverlays(overlays) : isHistory ? satelliteHistoryOverlays(overlays) : overlays),
-    [isWind, isForecast, isHistory, overlays]);
+    () => (isWind ? windViewOverlays(overlays) : isRain ? rainForecastOverlays(overlays) : isForecast ? temperatureForecastOverlays(overlays)
+      : isHistory ? satelliteHistoryOverlays(overlays) : overlays),
+    [isWind, isRain, isForecast, isHistory, overlays]);
   // «Núvols»: Meteosat mentre el mapa només veu la seva zona, i l'IR global a la resta (useCloudSatellite). On mira el
   // mapa: el lloc consultat en obrir-se, i després l'efecte 2d.
   const wantsClouds = getCloudSource(chosenOverlays) === 'global';
@@ -244,7 +251,10 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   const withoutGlobalCloudsRef = useRef(withoutGlobalClouds);
   const forMap = useCallback((o: Overlays) => {
     if (viewRef.current === 'wind') return windViewOverlays(o);
-    if (spanRef.current === 'forecast' && o.airmass && o.airmassSurface) return temperatureForecastOverlays(o);
+    if (spanRef.current === 'forecast' || spanRef.current === 'rain') {
+      if (o.airmass && o.airmassSurface) return temperatureForecastOverlays(o);
+      if (canShowRainForecast(o)) return rainForecastOverlays(o);
+    }
     if (spanRef.current === 'history' && hasSatelliteHistory(o)) return satelliteHistoryOverlays(o);
     return cloudSatelliteRef.current ? withCloudSatellite(o, cloudSatelliteRef.current) : o;
   }, []);
@@ -406,9 +416,15 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   // (useRadarAnimation); RainViewer no la pot servir i hi continua amb la seva paleta.
   const radarPalette: RadarPalette = radarData && /rainviewer\.com/i.test(radarData.host) ? 'rainviewer'
     : showSurfaceTemp ? 'overTemperature' : 'nexrad';
-  // Barra de previsió de la temperatura. L'hora triada es desa en segons i no com a posició: en alçada la barra va de tres
-  // en tres hores, i en canviar de nivell es queda a l'hora que es mirava.
-  const tempSteps = useTemperatureTimeline(isForecast, forecastAtSec ?? 0, tempLevel);
+  // Pluja prevista a 6 dies: la mateixa capa i la mateixa barra que la temperatura (tot el que en aquest fitxer comença per
+  // temp), amb un altre camp dels models i els seus colors.
+  const forecastField = isRain ? 'rain' : tempLevel;
+  const rainTheme = rainForecastThemeFor(mapBase);
+  // Barra de previsió de la temperatura o de la pluja. L'hora triada es desa en segons i no com a posició: en alçada la barra
+  // va de tres en tres hores, i en canviar de nivell es queda a l'hora que es mirava.
+  const temperatureSteps = useTemperatureTimeline(isForecast && !isRain, forecastAtSec ?? 0, tempLevel);
+  const rainSteps = useRainTimeline(isRain, forecastAtSec ?? 0);
+  const tempSteps = isRain ? rainSteps : temperatureSteps;
   const [tempSelSec, setTempSelSec] = useState<number | null>(null);
   const [tempPlaying, setTempPlaying] = useState(false);
   const tempIndex = isForecast && tempSelSec !== null ? nearestStepIndex(tempSteps, tempSelSec) : 0;
@@ -482,20 +498,25 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   const changeSpan = useCallback((next: MapSpan) => {
     setTempSelSec(null);
     setTempPlaying(false);
-    setForecastAtSec(next === 'forecast' ? Date.now() / 1000 : null);
+    setForecastAtSec(next === 'forecast' || next === 'rain' ? Date.now() / 1000 : null);
     setSatelliteSelSec(null);
     setSatellitePlaying(false);
     setHistoryOn(next === 'history');
   }, []);
+  // A 6 dies, triar un satèl·lit és voler-lo veure: es torna al radar. Amb la temperatura o sense fons, es continua a la previsió.
+  const pickBackdrop = useCallback((next: Backdrop) => {
+    if (isForecast && next !== 'temperature' && next !== 'none') changeSpan('radar');
+  }, [isForecast, changeSpan]);
   const surfaceTemp = useSurfaceTemperature({
     mapRef,
     styleReadyRef,
     webglKey,
-    enabled: showSurfaceTemp,
+    enabled: showSurfaceTemp || isRain,
     lat,
     lon,
     frameTimestamp: modelAtSec,
-    level: tempLevel,
+    level: forecastField,
+    rainTheme,
     prefetchSecs: tempPrefetchSecs,
     dropAbandoned: isForecast
   });
@@ -572,9 +593,10 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   const placeWind = useWindPlaceSeries(wind.chain, point.lat, point.lon, windColors, windSteps);
   const mapWind = useMapValue(wind.readyAtSec === null ? null : `${wind.readyAtSec}|${windColors}|${wind.label}`, wind.sampleAt, point.lat, point.lon);
   // El mateix, amb la temperatura a 6 dies.
-  const placeTemps = useTemperaturePlaceSeries(isForecast ? surfaceTemp.chain : null, point.lat, point.lon, tempLevel, tempSteps);
+  const placeTemps = useTemperaturePlaceSeries(isForecast && !isRain ? surfaceTemp.chain : null, point.lat, point.lon, tempLevel, tempSteps);
+  const placeRainForecast = useRainPlaceSeries(isRain ? surfaceTemp.chain : null, point.lat, point.lon, tempSteps);
   const tempIsShown = isForecast && surfaceTemp.readyAtSec !== null && surfaceTemp.readyAtSec === tempAtSec;
-  const mapTemp = useMapValue(tempIsShown ? `${tempAtSec}|${tempLevel}|${surfaceTemp.label}` : null, surfaceTemp.sampleAt, point.lat, point.lon);
+  const mapTemp = useMapValue(tempIsShown ? `${tempAtSec}|${forecastField}|${surfaceTemp.label}` : null, surfaceTemp.sampleAt, point.lat, point.lon);
   const tempPlayingNow = isForecast && tempPlaying && surfaceTemp.state !== 'error';
   const windPlayingNow = windPlaying && wind.state !== 'error';
   // Avís de càrrega del vent i de la temperatura (a dalt del mapa i a la llegenda): llegir una zona o una hora nova
@@ -583,10 +605,12 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   // no mentre es reprodueix el radar: no espera la temperatura i l'avís s'encenia i s'apagava a cada volta.
   const windLoading = useDelayedFlag(isWind && wind.state === 'loading', MAP_LOADING_DELAY_MS);
   const satelliteLoading = useDelayedFlag(isHistory && satelliteHistory.state === 'loading', MAP_LOADING_DELAY_MS);
-  const surfaceTempLoading = useDelayedFlag(showSurfaceTemp && !isPlaying && surfaceTemp.state === 'loading', MAP_LOADING_DELAY_MS);
+  const surfaceTempLoading = useDelayedFlag((showSurfaceTemp || isRain) && !isPlaying && surfaceTemp.state === 'loading', MAP_LOADING_DELAY_MS);
+  const rainPeriod = isRain && surfaceTemp.validSec !== null && surfaceTemp.hours !== null
+    ? rainPeriodText(surfaceTemp.validSec, surfaceTemp.hours, formatTime) : null;
 
-  // --- El valor d'un punt: un toc al mapa amb la capa de temperatura, o al mapa de vent ---
-  const probeKind: MapProbeKind | null = isWind ? 'wind' : showSurfaceTemp ? 'temperature' : null;
+  // --- El valor d'un punt: un toc al mapa amb la capa de temperatura o la pluja prevista, o al mapa de vent ---
+  const probeKind: MapProbeKind | null = isWind ? 'wind' : isRain ? 'rain' : showSurfaceTemp ? 'temperature' : null;
   const [probe, setProbe] = useState<{ lng: number; lat: number } | null>(null);
   // Canviar de capa o de mapa treu el punt (el patró de React per ajustar l'estat quan canvia el que el determina).
   const [probeFor, setProbeFor] = useState<MapProbeKind | null>(probeKind);
@@ -627,7 +651,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
   const probeSampler = probeKind === 'wind' ? wind.sampleAt : surfaceTemp.sampleAt;
   const probeTick = probeKind === 'wind'
     ? `${wind.state}|${wind.label}|${wind.validSec}|${windColors}`
-    : `${surfaceTemp.state}|${surfaceTemp.label}|${surfaceTemp.validSec}|${tempLevel}`;
+    : `${surfaceTemp.state}|${surfaceTemp.label}|${surfaceTemp.validSec}|${forecastField}`;
   const probePointKey = probe && probeKind ? `${probeKind}|${probe.lng}|${probe.lat}` : null;
   const [probeValue, setProbeValue] = useState<{ pointKey: string; value: MapProbeValue | null } | null>(null);
   useEffect(() => {
@@ -670,7 +694,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
     setWindPlayAnchor(windOpenedAtSec);
   }, [windPlaying, windIndex, windSteps.length, windOpenedAtSec]);
 
-  // La reproducció de la temperatura a 6 dies, com la del vent. A més, cada hora espera les seves línies (isobares,
+  // La reproducció de la temperatura o de la pluja a 6 dies, com la del vent. A més, cada hora espera les seves línies (isobares,
   // isotermes, nuclis freds).
   const isobarsBusy = mapOverlays.isobars && isobars.state === 'loading';
   const nextTemp = useCallback(() => {
@@ -923,6 +947,10 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
           surfaceTempState={surfaceTemp.state}
           surfaceTempLoading={surfaceTempLoading}
           surfaceTempLevel={tempLevel}
+          showRainForecast={isRain}
+          rainForecastModel={surfaceTemp.label}
+          rainForecastPeriod={rainPeriod}
+          rainForecastTheme={rainTheme}
           showIsobars={mapOverlays.isobars}
           isobarStep={isobars.step}
           isobarUpper={isobars.level === 'upper'}
@@ -953,7 +981,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
       </div>
 
       <MapLoadingNotice
-        layer={windLoading ? windColors : satelliteLoading ? 'satellite' : surfaceTempLoading ? 'temperature' : null}
+        layer={windLoading ? windColors : satelliteLoading ? 'satellite' : surfaceTempLoading ? (isRain ? 'rain' : 'temperature') : null}
         detail={satelliteLoading
           ? (satelliteAtSec !== null ? `${pastDayLabel(satelliteAtSec, nowSec, lang, t('today'), t('yesterday'), zone)} · ${formatTime(satelliteAtSec)}` : null)
           : windLoading
@@ -961,7 +989,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
           ? (windAtSec !== undefined ? `${forecastDayLabel(windAtSec, windOpenedAtSec, lang, t('today'), t('tomorrow'), zone)} · ${formatTime(windAtSec)}` : null)
           // A 6 dies, com el vent: el dia i l'hora.
           : tempAtSec !== null && tempAtSec !== undefined
-            ? `${TEMP_LEVEL_HPA[tempLevel] ? `${TEMP_LEVEL_HPA[tempLevel]} hPa · ` : ''}${forecastDayLabel(tempAtSec, forecastAtSec ?? tempAtSec, lang, t('today'), t('tomorrow'), zone)} · ${formatTime(tempAtSec)}`
+            ? `${!isRain && TEMP_LEVEL_HPA[tempLevel] ? `${TEMP_LEVEL_HPA[tempLevel]} hPa · ` : ''}${forecastDayLabel(tempAtSec, forecastAtSec ?? tempAtSec, lang, t('today'), t('tomorrow'), zone)} · ${formatTime(tempAtSec)}`
             : surfaceTemp.label && surfaceTemp.validSec !== null
               ? `${TEMP_LEVEL_HPA[tempLevel] ? `${TEMP_LEVEL_HPA[tempLevel]} hPa · ` : ''}${surfaceTemp.label} · ${formatTime(surfaceTemp.validSec)}`
               : null}
@@ -975,6 +1003,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
           value={shownProbeValue}
           formatTime={formatTime}
           onRemove={() => setProbe(null)}
+          rainTheme={rainTheme}
         />
       )}
 
@@ -993,9 +1022,11 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
         baseLayers={BASE_LAYERS}
         view={view}
         span={span}
+        onPickBackdrop={pickBackdrop}
       />
 
       {shownProjection !== null && <ProjectionBadge minutes={shownProjection} showsGrey={mapOverlays.precip} />}
+      {isRain && <RainForecastBadge detail={surfaceTemp.label && rainPeriod ? `${surfaceTemp.label} · ${rainPeriod}` : null} />}
 
       {!radarBarOff && <RadarPlaybackControls
         isPlaying={isPlaying}
@@ -1019,7 +1050,7 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
           : isHistory ? satelliteIndex < satelliteLast && <BackToNowButton onClick={() => seekSatellite(satelliteLast)} />
           : nowIndex >= 0 && frameIndex !== nowIndex && <BackToNowButton onClick={() => seekFrame(nowIndex)} />}
         {isWind && <WindModeToggle mode={windColors} onChange={setWindColors} />}
-        {(canForecast || canHistory) && <MapSpanToggle span={span} other={canForecast ? 'forecast' : 'history'} onChange={changeSpan} />}
+        {(canForecast || canHistory) && <MapSpanToggle span={span} forecast={canTemperature ? 'forecast' : canForecast ? 'rain' : null} history={canHistory} onChange={changeSpan} />}
       </div>
 
       {isWind && (
@@ -1039,7 +1070,24 @@ export default function RadarMap({ lat, lon, view, windOpenedAtSec, showLayerMen
         />
       )}
 
-      {isForecast && (
+      {isRain && (
+        <RainForecastTimeline
+          steps={tempSteps}
+          index={tempIndex}
+          onSeek={seekTemp}
+          playing={tempPlayingNow}
+          onTogglePlay={toggleTempPlay}
+          loading={!tempIsShown && surfaceTemp.state !== 'error'}
+          nowSec={forecastAtSec}
+          zone={zone}
+          theme={rainTheme}
+          placeRain={placeRainForecast}
+          atPlace={point.atPlace}
+          shownRain={mapTemp?.kind === 'rain' ? mapTemp.mmPerHour : null}
+        />
+      )}
+
+      {isForecast && !isRain && (
         <TemperatureTimeline
           steps={tempSteps}
           index={tempIndex}

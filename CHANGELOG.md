@@ -1,8 +1,22 @@
 # Registre de canvis
 
-Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.90.0...v3.91.0](https://github.com/tonitapias/meteoai/compare/v3.90.0...v3.91.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
+Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.91.0...v3.92.0](https://github.com/tonitapias/meteoai/compare/v3.91.0...v3.92.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
 
 Les seccions «Millores publicades entre la vX i la vY» recullen el que es va publicar sense canviar de versió. Les de la v3.26.0 i la v3.9.9, al final, són les notes de les primeres *releases*, tal com es van escriure.
+
+## 🌧️ Novetats de la v3.92.0: la pluja prevista al mapa, a 6 dies
+
+- **6 dies, també per a la pluja.** Amb la capa **Pluja** encesa, el selector de baix a la dreta porta **6 dies**: «Radar · 6 dies» o, amb un satèl·lit HD o les Masses d'aire de fons, «2 h · 24 h · 6 dies». El mapa ensenya on plourà segons el model, d'hora en hora uns tres dies i mig i després cada 3 hores.
+- **No es confon amb el radar.** Té els seus colors, del violeta al rosa, i a dalt del mapa diu «Pluja prevista», de quin model és i quina estona cobreix («AROME HD · 14:00–15:00»). Sobre els mapes clars, els colors canvien perquè la pluja forta s'hi vegi.
+- **Quan plourà al teu lloc.** Cada columna de la barra és la pluja del centre del mapa a aquella hora, i un toc al mapa en dona els mm/h de qualsevol punt.
+- **El millor model a cada vista.** De prop, el d'alta resolució del lloc; de lluny o més endavant, l'ECMWF. Mai tots dos alhora.
+- **Sense barrejar ara i demà.** El radar, els satèl·lits i els llamps són d'ara mateix i s'hi amaguen; en triar un satèl·lit, es torna al radar. Amb la Temperatura de fons, els 6 dies són els de la temperatura.
+- **La llegenda, al mòbil,** ja no queda tapada pel botó de les hores quan és oberta.
+- Als quatre idiomes.
+
+## 🛠️ Millores publicades entre la v3.91.0 i la v3.92.0
+
+- **Sense l'estrella blanca als pols.** Amb el mapa allunyat i les isobares enceses, al pol nord i al pol sud sortia una taca de ratlles blanques. Les línies s'aturen ara just abans del pol.
 
 ## 🛰️ Novetats de la v3.91.0: les últimes 24 hores del satèl·lit, i les Masses d'aire a tot el globus
 

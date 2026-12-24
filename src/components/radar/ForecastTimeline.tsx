@@ -1,5 +1,5 @@
 // src/components/radar/ForecastTimeline.tsx
-// La barra de previsió, la mateixa per al vent (WindTimeline) i la temperatura (TemperatureTimeline): les hores del model
+// La barra de previsió, la mateixa per al vent (WindTimeline), la temperatura (TemperatureTimeline) i la pluja (RainForecastTimeline): les hores del model
 // d'ara fins a uns sis dies, amb els dies a la pista i, a cada hora, el valor al mig del mapa amb els colors del mapa.
 import { useMemo } from 'react';
 import { useTranslation } from '../../i18n';
@@ -29,7 +29,7 @@ export interface ForecastBarProps {
 }
 
 interface ForecastTimelineProps extends ForecastBarProps {
-  kind: 'wind' | 'temperature';
+  kind: 'wind' | 'temperature' | 'rain';
   columns: ReadonlyArray<TimeBarColumn>;
   /** El valor de l'hora que es veu; null si encara no se sap. */
   value: { text: string; color: string } | null;
@@ -85,6 +85,7 @@ export function ForecastTimeline({ kind, steps, index, onSeek, playing, onToggle
       valueCaption={t(atPlace ? 'timeBarHere' : 'timeBarCenter')}
       columns={columns}
       joined
+      bare={kind === 'rain'}
       dayStarts={dayStarts}
       labelsFor={labelsFor}
       sliderLabel={sliderLabel}

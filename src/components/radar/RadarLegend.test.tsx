@@ -43,6 +43,28 @@ describe('RadarLegend — isobares i isohipses', () => {
   });
 });
 
+// Pluja prevista a 6 dies: els colors propis, el model i l'estona, i que no és el radar.
+describe('RadarLegend — pluja prevista', () => {
+  beforeEach(() => { changeLanguage('ca'); });
+  const renderRain = (loading = false) => {
+    render(<RadarLegend showPrecip={false} showLightning={false} showRainForecast rainForecastModel="AROME HD" rainForecastPeriod="14:00–15:00" surfaceTempState="ready" surfaceTempLoading={loading} />);
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+    return screen.getByTestId('rain-forecast-legend');
+  };
+
+  it('el model i les hores que cobreix, els llindars i que és una previsió', () => {
+    const legend = renderRain();
+    expect(legend).toHaveTextContent('Pluja o neu previstaAROME HD · 14:00–15:00');
+    expect(legend).toHaveTextContent('0,10,51251020mm/h');
+    expect(legend).toHaveTextContent('Previsió del model, no la imatge del radar');
+    expect(screen.queryByTestId('surface-temp-legend')).toBeNull();
+  });
+
+  it('mentre carrega no diu cap hora', () => {
+    expect(renderRain(true)).toHaveTextContent('Pluja o neu previstacarregant…');
+  });
+});
+
 // Mapa de vent: la llegenda diu què pinten els colors (el vent, les ratxes o el jet) i de quin model són.
 describe('RadarLegend — mapa de vent', () => {
   beforeEach(() => { changeLanguage('ca'); });

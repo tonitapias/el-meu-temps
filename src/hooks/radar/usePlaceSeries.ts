@@ -1,9 +1,10 @@
 // src/hooks/radar/usePlaceSeries.ts
-// Una variable d'un punt (useMapPoint) a cada pas de la barra de previsió: el vent (useWindPlaceSeries) o la temperatura
-// (useTemperaturePlaceSeries). Vegeu utils/placeSeries.ts.
+// Una variable d'un punt (useMapPoint) a cada pas de la barra de previsió: el vent (useWindPlaceSeries), la temperatura
+// (useTemperaturePlaceSeries) o la pluja prevista (useRainPlaceSeries). Vegeu utils/placeSeries.ts.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { API_RETRY_DELAYS_MS } from '../../constants/apiConfig';
 import { seriesAtSteps, type PlaceSeries } from '../../utils/placeSeries';
+import { loadRainSeries } from '../../utils/rainForecast';
 import type { TempLevel } from '../../utils/surfaceTemperature';
 import { loadTemperatureSeries } from '../../utils/temperatureForecast';
 import type { WindColorMode } from '../../utils/windField';
@@ -55,6 +56,10 @@ export function useWindPlaceSeries(chain: ModelChain | null, lat: number, lon: n
   const load = useCallback<Load>((la, lo, domains) => loadWindSeries(la, lo, domains, mode), [mode]);
   return usePlaceSeries(chain, lat, lon, steps, load);
 }
+
+/** Mm/h de pluja prevista a cada pas. */
+export const useRainPlaceSeries = (chain: ModelChain | null, lat: number, lon: number, steps: ReadonlyArray<number>) =>
+  usePlaceSeries(chain, lat, lon, steps, loadRainSeries);
 
 /** °C a cada pas. */
 export function useTemperaturePlaceSeries(chain: ModelChain | null, lat: number, lon: number, level: TempLevel, steps: ReadonlyArray<number>) {

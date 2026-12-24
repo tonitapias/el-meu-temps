@@ -19,7 +19,7 @@ interface RadarViewTabsProps {
   panelId: string;
   /** Prefix dels ids de les pestanyes (la zona del mapa s'hi refereix amb aria-labelledby). */
   idPrefix: string;
-  /** Quines hores es miren al radar: amb la temperatura a 6 dies o les últimes 24 h del satèl·lit, no és el que passa ara. */
+  /** Quines hores es miren al radar: amb la temperatura o la pluja a 6 dies o les últimes 24 h del satèl·lit, no és el que passa ara. */
   span?: MapSpan;
 }
 
@@ -58,7 +58,7 @@ function WindThumb({ className = 'w-9 h-9' }: { className?: string }) {
 export function RadarViewTabs({ view, onChange, panelId, idPrefix, span = 'radar' }: RadarViewTabsProps) {
   const { t } = useTranslation();
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
-  const radarSub = span === 'forecast' ? t('windTabSub', 'Previsió 6 dies')
+  const radarSub = span === 'forecast' || span === 'rain' ? t('windTabSub', 'Previsió 6 dies')
     : span === 'history' ? t('radarTabSubHistory', 'Últimes 24 h') : t('radarTabSub', 'En directe');
   const tabs = [
     { key: 'radar' as const, label: t('btnRadar'), sub: radarSub, Thumb: RadarThumb },
@@ -121,6 +121,7 @@ export function RadarViewTitle({ view, id, projectionMinutes = 0, span = 'radar'
   const { t } = useTranslation();
   // RainViewer no en té, i de vegades LibreWXR només en dona 50 min.
   const radarSub = span === 'forecast' ? t('radarTitleSubForecast', 'Temperatura, previsió 6 dies')
+    : span === 'rain' ? t('radarTitleSubRain', 'Pluja, previsió 6 dies')
     : span === 'history' ? t('radarTitleSubHistory', 'Satèl·lit, últimes 24 h')
     : projectionMinutes > 0
       ? t('radarTitleSubProjection', { span: projectionMinutes === 60 ? '1 h' : `${projectionMinutes} min` })

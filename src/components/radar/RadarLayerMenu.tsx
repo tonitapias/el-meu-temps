@@ -38,6 +38,7 @@ import {
 import type { TempLevel } from '../../utils/surfaceTemperature';
 import { countActiveLayers } from '../../utils/radarLayerPrefs';
 import { HISTORY_HIDDEN_LAYERS, satelliteHistoryOverlays } from '../../utils/satelliteHistory';
+import { RAIN_FORECAST_HIDDEN_LAYERS, rainForecastOverlays } from '../../utils/rainForecast';
 import { FORECAST_HIDDEN_LAYERS, temperatureForecastOverlays } from '../../utils/temperatureForecast';
 import type { MapSpan } from './MapSpanToggle';
 import { windViewOverlays } from '../../utils/windField';
@@ -82,15 +83,17 @@ interface RadarLayerMenuProps {
   // Quin mapa es veu: el radar o el mapa de vent. Per defecte, el radar.
   view?: RadarMenuView;
   // Quines hores es miren al radar. Amb la temperatura a 6 dies, la pluja, els llamps, la nit i els focs no s'hi veuen; amb les
-  // últimes 24 h del satèl·lit, la pluja i els llamps.
+  // últimes 24 h del satèl·lit, la pluja i els llamps. Amb la pluja a 6 dies, cap satèl·lit.
   span?: MapSpan;
+  // S'ha triat una imatge de fons, també si ja era la triada però no es veia (amb la pluja a 6 dies).
+  onPickBackdrop?: (next: Backdrop) => void;
 }
 
 type Accent = 'cyan' | 'amber' | 'indigo' | 'orange' | 'emerald' | 'white';
 type Tab = 'weather' | 'map';
 // La imatge de fons, tal com la tria l'usuari. «Temperatura» són les masses
 // d'aire en superfície (cloudSource 'airmass' + overlays.airmassSurface).
-type Backdrop = 'none' | 'global' | 'hd' | 'airmass' | 'temperature';
+export type Backdrop = 'none' | 'global' | 'hd' | 'airmass' | 'temperature';
 
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/90';
 
@@ -162,7 +165,8 @@ function WeatherTabThumb({
   className = THUMB_SMALL
 }: {
   backdrop: Backdrop;
-  rain: boolean;
+  /** La del radar o, amb els seus colors, la prevista. */
+  rain: boolean | 'forecast';
   lightning: boolean;
   isobars: boolean;
   wind?: boolean;
@@ -191,9 +195,9 @@ function WeatherTabThumb({
         )}
         {rain && (
           <>
-            <ellipse cx="13" cy="19" rx="10" ry="6.5" fill="#0e7490" />
-            <ellipse cx="14" cy="20" rx="5.5" ry="3.6" fill="#16a34a" />
-            <ellipse cx="15" cy="20.5" rx="2.4" ry="1.6" fill="#facc15" />
+            <ellipse cx="13" cy="19" rx="10" ry="6.5" fill={rain === 'forecast' ? '#6f50ee' : '#0e7490'} />
+            <ellipse cx="14" cy="20" rx="5.5" ry="3.6" fill={rain === 'forecast' ? '#c97af6' : '#16a34a'} />
+            <ellipse cx="15" cy="20.5" rx="2.4" ry="1.6" fill={rain === 'forecast' ? '#ffb8c8' : '#facc15'} />
           </>
         )}
         {lightning && <path d="M27 5 L21.5 17 H25.5 L22.5 30 L31.5 14 H27.5 L30.5 5 Z" fill="#fbbf24" stroke="rgba(15,23,42,0.7)" strokeWidth="0.8" strokeLinejoin="round" />}
@@ -408,7 +412,8 @@ export function RadarLayerMenu({
   cloudSatellite = null,
   baseLayers,
   view = 'radar',
-  span = 'radar'
+  span = 'radar',
+  onPickBackdrop
 }: RadarLayerMenuProps) {
   const { t } = useTranslation();
   const uid = useId();
@@ -522,7 +527,9 @@ export function RadarLayerMenu({
   };
 
   // --- Temps: la imatge de fons ---
-  const backdrop: Backdrop = isHd ? 'hd' : cloudSource === 'airmass' ? (overlays.airmassSurface ? 'temperature' : 'airmass') : cloudSource === 'global' ? 'global' : 'none';
+  // Amb la pluja a 6 dies no se'n veu cap: les dels satèl·lits són d'ara. La que té triada l'usuari no canvia.
+  const isRainForecast = span === 'rain';
+  const backdrop: Backdrop = isRainForecast ? 'none' : isHd ? 'hd' : cloudSource === 'airmass' ? (overlays.airmassSurface ? 'temperature' : 'airmass') : cloudSource === 'global' ? 'global' : 'none';
   const backdropOptions: { value: Backdrop; label: string }[] = [
     { value: 'none', label: t('cloudsNone', 'Cap') },
     { value: 'global', label: t('cloudsGlobal', 'Núvols') },
@@ -531,7 +538,9 @@ export function RadarLayerMenu({
     { value: 'temperature', label: t('cloudsTemperature', 'Temperatura') }
   ];
   const backdropDesc = {
-    none: t('cloudsNoneDesc', 'Sense imatge de satèl·lit'),
+    none: isRainForecast
+      ? t('cloudsRainForecastDesc', 'La pluja prevista es veu sense satèl·lit, que és d\'ara. Si en tries un, tornes al radar')
+      : t('cloudsNoneDesc', 'Sense imatge de satèl·lit'),
     // Meteosat a Europa i l'Àfrica; a la resta, l'IR global (useCloudSatellite).
     global: cloudSatellite
       ? t('cloudsSatelliteDesc', { satellite: HD_NAMES[cloudSatellite], defaultValue: 'Satèl·lit {{satellite}} en infraroig, una imatge cada 10 minuts' })
@@ -559,6 +568,7 @@ export function RadarLayerMenu({
     } else {
       setCloudSource(next);
     }
+    onPickBackdrop?.(next);
   };
 
   const hdRegions: Record<HdAgency, string> = {
@@ -571,7 +581,12 @@ export function RadarLayerMenu({
   // --- Rajoles ---
   type TileItem = { key: OverlayToggleKey; icon: IconType; label: string; sub: string; desc: string; accent: Accent };
   const weatherItems: TileItem[] = [
-    { key: 'precip', icon: CloudRain, label: t('layerRain', 'Pluja'), sub: t('layerRainSub', 'Radar'), desc: t('layerRainDesc', 'On plou o neva ara, segons el radar'), accent: 'cyan' },
+    {
+      key: 'precip', icon: CloudRain, label: t('layerRain', 'Pluja'), accent: 'cyan',
+      ...(isRainForecast
+        ? { sub: t('layerRainForecastSub', 'Previsió'), desc: t('layerRainForecastDesc', 'On plourà o nevarà a l\'hora de la barra, segons el model') }
+        : { sub: t('layerRainSub', 'Radar'), desc: t('layerRainDesc', 'On plou o neva ara, segons el radar') })
+    },
     { key: 'lightning', icon: Zap, label: t('layerLightningShort', 'Llamps'), sub: t('layerLightningSub', 'En directe'), desc: t('layerLightningDesc', 'Descàrregues dels darrers minuts'), accent: 'amber' },
     { key: 'isobars', icon: Gauge, label: t('layerIsobarsShort', 'Isobares'), sub: t('layerIsobarsSub', 'Pressió'), desc: t('layerIsobarsDesc', "La pressió a nivell del mar (isobares) o l'alçada del nivell de 500 hPa (isohipses), de l'ECMWF: més línies com més t'hi acostes"), accent: 'indigo' }
   ];
@@ -586,19 +601,24 @@ export function RadarLayerMenu({
   // l'estil del mapa quedaven a sota sense notar-se (el Clar, a més, aclaria els colors i enfosquia les isobares).
   const WIND_KEYS: OverlayToggleKey[] = ['isobars', 'labels', 'terrain3D'];
   const windItems = [...weatherItems, ...detailItems].filter((item) => WIND_KEYS.includes(item.key));
-  // Amb la temperatura a 6 dies, les que són d'ara mateix ho diuen i no es poden tocar (temperatureForecastOverlays). Amb el
-  // satèl·lit de 24 h, tampoc les que només tenen imatges de les últimes hores (satelliteHistoryOverlays).
+  // Amb la temperatura o la pluja a 6 dies, les que són d'ara mateix ho diuen i no es poden tocar (temperatureForecastOverlays,
+  // rainForecastOverlays). Amb el satèl·lit de 24 h, tampoc les que només tenen imatges de les últimes hores (satelliteHistoryOverlays).
   const isUnavailable = (key: OverlayToggleKey) =>
-    (span === 'forecast' && FORECAST_HIDDEN_LAYERS.includes(key)) || (span === 'history' && HISTORY_HIDDEN_LAYERS.includes(key));
-  const unavailableText = span === 'history' ? t('layerRecentOnly', 'Només a «2 h»') : t('layerRadarOnly', 'Només al radar');
+    (span === 'forecast' && FORECAST_HIDDEN_LAYERS.includes(key)) || (isRainForecast && RAIN_FORECAST_HIDDEN_LAYERS.includes(key))
+    || (span === 'history' && HISTORY_HIDDEN_LAYERS.includes(key));
+  // La pluja sí que en té, de 6 dies, però no alhora que la temperatura.
+  const unavailableText = (key: OverlayToggleKey) => (span === 'history' ? t('layerRecentOnly', 'Només a «2 h»')
+    : span === 'forecast' && key === 'precip' ? t('layerRainNoTemp', 'Sense la temperatura') : t('layerRadarOnly', 'Només al radar'));
+  const unavailableDesc = (key: OverlayToggleKey) => (span === 'forecast' && key === 'precip'
+    ? t('layerRainNoTempDesc', 'Per veure la pluja a 6 dies, treu la temperatura de la imatge de fons') : unavailableText(key));
   const renderTile = (item: TileItem) => (
     <LayerTile
       key={item.key}
       id={`${uid}-${item.key}`}
       icon={item.icon}
       label={item.label}
-      sub={isUnavailable(item.key) ? unavailableText : item.sub}
-      desc={isUnavailable(item.key) ? unavailableText : item.desc}
+      sub={isUnavailable(item.key) ? unavailableText(item.key) : item.sub}
+      desc={isUnavailable(item.key) ? unavailableDesc(item.key) : item.desc}
       accent={item.accent}
       on={overlays[item.key] && !isUnavailable(item.key)}
       unavailable={isUnavailable(item.key)}
@@ -613,7 +633,9 @@ export function RadarLayerMenu({
   // Número al botó i a cada pestanya: quantes capes hi ha enceses (la imatge de fons, una). Al mapa de vent, només
   // les que s'hi veuen (isobares, noms i relleu): la resta són del radar i no s'hi compten.
   const shown = view === 'wind' ? windViewOverlays(overlays)
-    : span === 'forecast' ? temperatureForecastOverlays(overlays) : span === 'history' ? satelliteHistoryOverlays(overlays) : overlays;
+    : span === 'forecast' ? temperatureForecastOverlays(overlays)
+    : isRainForecast ? { ...rainForecastOverlays(overlays), precip: true } : span === 'history' ? satelliteHistoryOverlays(overlays) : overlays;
+  const thumbRain = shown.precip && isRainForecast ? 'forecast' : shown.precip;
   const activeCount = countActiveLayers(shown);
   const weatherCount = [shown.precip, shown.lightning, shown.isobars, getCloudSource(shown) !== 'none'].filter(Boolean).length;
   const activeLabel = t('layersActiveCount', {
@@ -631,7 +653,7 @@ export function RadarLayerMenu({
   const tabs: { key: Tab; id: string; panelId: string; thumb: ReactNode; label: string; sub: string }[] = [
     {
       key: 'weather', id: ids.tabWeather, panelId: ids.panelWeather, label: t('layersTabWeather', 'Meteo'),
-      thumb: <WeatherTabThumb backdrop={backdrop} wind={view === 'wind'} rain={shown.precip} lightning={shown.lightning} isobars={shown.isobars} />,
+      thumb: <WeatherTabThumb backdrop={backdrop} wind={view === 'wind'} rain={thumbRain} lightning={shown.lightning} isobars={shown.isobars} />,
       sub: activeShort(weatherCount)
     },
     {
@@ -713,7 +735,7 @@ export function RadarLayerMenu({
           <WeatherTabThumb
             backdrop={backdrop}
             wind={view === 'wind'}
-            rain={shown.precip}
+            rain={thumbRain}
             lightning={shown.lightning}
             isobars={shown.isobars}
             className="absolute inset-0"
@@ -841,9 +863,9 @@ export function RadarLayerMenu({
               </section>
 
               {/* Opcions de la capa triada, sempre aquí */}
-              {(isHd || backdrop === 'temperature' || overlays.isobars) && (
+              {(backdrop === 'hd' || backdrop === 'temperature' || overlays.isobars) && (
                 <section className="rounded-2xl bg-white/[0.035] border border-white/10 p-3 space-y-3">
-                  {isHd && (
+                  {backdrop === 'hd' && (
                     <div className="space-y-1.5">
                       <h3 id={ids.hd} className="text-xs font-semibold text-slate-300">{t('hdSatelliteLabel', 'Satèl·lit HD')}</h3>
                       <div role="radiogroup" aria-labelledby={ids.hd} className="grid grid-cols-3 gap-1.5">
