@@ -1,8 +1,17 @@
 # Registre de canvis
 
-Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.92.0...v3.93.0](https://github.com/tonitapias/meteoai/compare/v3.92.0...v3.93.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
+Totes les novetats de MeteoToni AI, de la versió més recent a la més antiga. Cada versió té la seva etiqueta git (`vX.Y.Z`): per veure el codi d'una versió o comparar-ne dues, per exemple [v3.93.0...v3.94.0](https://github.com/tonitapias/meteoai/compare/v3.93.0...v3.94.0). La *release* de GitHub és la de l'última versió i enllaça aquí.
 
 Les seccions «Millores publicades entre la vX i la vY» recullen el que es va publicar sense canviar de versió. Les de la v3.26.0 i la v3.9.9, al final, són les notes de les primeres *releases*, tal com es van escriure.
+
+## 🔎 Novetats de la v3.94.0: el Detall diu què destaca ara
+
+- **Destaca ara.** La pestanya Detall posa a dalt, amb la targeta sencera, només les lectures que surten del normal: vent fort, boira, aire dolent, risc de tempesta, neu a prop… La temperatura és sempre la primera.
+- **La resta, en una llista.** Una fila per lectura, amb el valor i una segona dada: «Pressió · 1029 hPa · Pujant lentament». Tocar-la obre el mateix detall de sempre. Si no hi ha res fora del normal, la llista ho diu: «Res a destacar ara».
+- **Molt menys a recórrer.** A Barcelona, en una hora tranquil·la, el Detall passa de tres pantalles i mitja de mòbil a menys d'una i mitja. En un ordinador, la llista va al costat de les targetes.
+- **Límits mesurats, perquè destacar vulgui dir alguna cosa.** L'aire puja a dalt a partir de «dolenta»: a «moderada», Barcelona hi arriba gairebé cada dia. El punt de rosada, a partir de 24°: a 18°, a la costa hi seria la major part de l'estiu.
+- **«Risc de tempesta»** és el títol nou de la targeta que es deia «CAPE actual». La xifra i el detall són els mateixos.
+- Als quatre idiomes.
 
 ## 🧭 Novetats de la v3.93.0: un menú de capes més senzill
 

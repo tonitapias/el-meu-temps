@@ -4,21 +4,19 @@
 // ordre, perquè es puguin repartir en llocs diferents. Els valors es calculen exactament igual que abans.
 import React, { useMemo } from 'react';
 import { Gauge } from 'lucide-react';
-import { getCurrentDewPoint } from '../utils/weatherMath';
 import { ExtendedWeatherData } from '../types/weatherLogicTypes';
-import { WEATHER_THRESHOLDS } from '../constants/weatherConfig';
 
 import { Language, TRANSLATIONS } from '../translations';
 import { WeatherUnit } from '../utils/formatters';
 
 import { UVIndexWidget } from './widgets/UVIndexWidget';
-import { getCurrentUV } from '../utils/uvIndexUtils';
-import { resolveCurrentDisplayVisibility } from '../utils/visibilityDisplay';
 import type { ChartDataPoint } from './ForecastSection';
 import { ALL_DETAIL_WIDGETS, type DetailWidgetId } from './detailWidgetIds';
 import { buildTemperatureWindow } from '../utils/temperatureDetail';
-import { buildDetailCardLabel, type DetailCardInput } from '../utils/detailCardLabel';
-import { pressureDelta3h } from '../utils/pressureTrend';
+import { buildDetailCardLabel } from '../utils/detailCardLabel';
+import { detailCardInput } from '../utils/detailCardInput';
+import { buildDetailReadings } from '../utils/detailReadings';
+import type { DetailRowId } from '../utils/detailRow';
 import {
   CompassGauge,
   SnowLevelWidget,
@@ -31,6 +29,7 @@ import {
   TemperatureWidget
 } from './widgets';
 
+const NO_FULL_ROW: readonly DetailWidgetId[] = [];
 const DEFAULT_GRID_CLASS = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 pb-20 grid-flow-dense';
 
 // onIntent: el dit toca o el focus arriba a la targeta, abans del clic; serveix per precarregar el modal.
@@ -87,49 +86,21 @@ export interface DetailWidgetsGridProps {
   ids?: readonly DetailWidgetId[];
   /** Classe de la graella. Per defecte, la de 4 columnes de sempre. */
   className?: string;
+  /** Els que ocupen tota la fila, a més de la temperatura i la cota de neu (la pestanya Detall els tria: DetailSections). */
+  fullRowIds?: readonly DetailWidgetId[];
 }
 
-export default function DetailWidgetsGrid({ weatherData, aqiData, aqiPending = false, lang, unit, freezingLevel, snowInversion = false, chartDataFull, onShowStormModal, onShowAqiModal, onShowUvModal, onShowPressureModal, onShowComfortModal, onShowVisibilityModal, onShowCloudLayersModal, onShowSnowLevelModal, onShowWindModal, onShowTemperatureModal, effectiveCode = null, ids = ALL_DETAIL_WIDGETS, className = DEFAULT_GRID_CLASS }: DetailWidgetsGridProps) {
-  const { current, hourly } = weatherData;
-
-  const showSnowWidget = typeof freezingLevel === 'number' && freezingLevel < WEATHER_THRESHOLDS.DEFAULTS.MAX_DISPLAY_SNOW_LEVEL;
-
-  const currentTemp = typeof current?.temperature_2m === 'number' ? current.temperature_2m : undefined;
-  const currentWindSpeed = typeof current?.wind_speed_10m === 'number' ? current.wind_speed_10m : undefined;
-
-  const currentWindDir = typeof current?.wind_direction_10m === 'number' ? current.wind_direction_10m : undefined;
-  const currentWindGusts = typeof current?.wind_gusts_10m === 'number' ? current.wind_gusts_10m : undefined;
-  const { meters: currentVisibility, bound: visibilityBound } = resolveCurrentDisplayVisibility(current, effectiveCode);
-  const currentCloudLow = typeof current?.cloud_cover_low === 'number' ? current.cloud_cover_low : undefined;
-  const currentCloudMid = typeof current?.cloud_cover_mid === 'number' ? current.cloud_cover_mid : undefined;
-  const currentCloudHigh = typeof current?.cloud_cover_high === 'number' ? current.cloud_cover_high : undefined;
+export default function DetailWidgetsGrid({ weatherData, aqiData, aqiPending = false, lang, unit, freezingLevel, snowInversion = false, chartDataFull, onShowStormModal, onShowAqiModal, onShowUvModal, onShowPressureModal, onShowComfortModal, onShowVisibilityModal, onShowCloudLayersModal, onShowSnowLevelModal, onShowWindModal, onShowTemperatureModal, effectiveCode = null, ids = ALL_DETAIL_WIDGETS, className = DEFAULT_GRID_CLASS, fullRowIds = NO_FULL_ROW }: DetailWidgetsGridProps) {
+  const { current } = weatherData;
+  // Els valors d'ara, en un sol lloc: els mateixos que llegeixen la llista compacta i la regla de què destaca.
+  const r = useMemo(
+    () => buildDetailReadings({ weatherData, aqiData, effectiveCode, freezingLevel, snowInversion }),
+    [weatherData, aqiData, effectiveCode, freezingLevel, snowInversion]
+  );
   // Títols del vent i la pressió del diccionari de l'idioma (abans "Wind" i "Pressure" en anglès per a es i fr).
   const trLabels = TRANSLATIONS[lang] ?? TRANSLATIONS.ca;
-  const currentPressure = typeof current?.pressure_msl === 'number' ? current.pressure_msl : undefined;
-  const currentHumidity = typeof current?.relative_humidity_2m === 'number' ? current.relative_humidity_2m : undefined;
 
-  const currentUV = useMemo(() => getCurrentUV(weatherData), [weatherData]);
-
-  const dewPointValue = getCurrentDewPoint(currentTemp, currentHumidity);
-
-  const currentHourIndex = useMemo(() => {
-    if (!hourly || !current || !Array.isArray(hourly.time) || typeof current.time !== 'string') return -1;
-
-    const hourPrefix = current.time.substring(0, 13);
-    const idx = hourly.time.findIndex(t => typeof t === 'string' && t.startsWith(hourPrefix));
-    return idx;
-  }, [hourly, current]);
-
-  // DOCTRINA RISC ZERO: ΔP de les últimes 3 h, el mateix càlcul que el modal (utils/pressureTrend.ts); null si falta.
-  const pressureTrend = pressureDelta3h(hourly?.pressure_msl, currentHourIndex);
-
-  const safeCapeData = useMemo(() => {
-    if (!hourly || !Array.isArray(hourly.cape)) return [];
-    return hourly.cape.map(c => typeof c === 'number' ? c : null);
-  }, [hourly]);
-
-  // --- Valors per al nom accessible de les targetes que no el reben ja calculat (només si la targeta hi és) ---
-  // La temperatura d'ara del giny (i de la capçalera): la primera hora de la seva finestra.
+  // La temperatura d'ara del giny (i de la capçalera): la primera hora de la seva finestra (només si la targeta hi és).
   const temperatureNow = useMemo(
     () => (ids.includes('temperature') ? buildTemperatureWindow(weatherData, 1)[0]?.temp ?? null : null),
     [ids, weatherData]
@@ -137,24 +108,25 @@ export default function DetailWidgetsGrid({ weatherData, aqiData, aqiPending = f
 
   if (!current) return null;
 
-  const cardLabel = (input: DetailCardInput) => buildDetailCardLabel(input, lang);
+  const cardLabel = (id: DetailRowId) => buildDetailCardLabel(detailCardInput(id, r, unit), lang);
+  const isFullRow = (id: DetailWidgetId) => fullRowIds.includes(id);
 
   const renderWidget = (id: DetailWidgetId): React.ReactNode => {
     switch (id) {
       case 'temperature':
         // Panoràmic a tota l'amplada (com la cota de neu): ara, sensació, rang d'avui i les pròximes 24 h.
         return (
-          <WidgetCard key={id} fullRow onClick={onShowTemperatureModal} label={cardLabel({ id, celsius: temperatureNow, unit })}>
+          <WidgetCard key={id} fullRow onClick={onShowTemperatureModal} label={buildDetailCardLabel({ id, celsius: temperatureNow, unit }, lang)}>
               <TemperatureWidget weatherData={weatherData} unit={unit} lang={lang} />
           </WidgetCard>
         );
       case 'wind':
         return (
-          <WidgetCard key={id} onClick={onShowWindModal} label={cardLabel({ id, kmh: currentWindSpeed, degrees: currentWindDir })}>
+          <WidgetCard key={id} fullRow={isFullRow(id)} onClick={onShowWindModal} label={cardLabel(id)}>
               <CompassGauge
-                degrees={currentWindDir}
-                speed={currentWindSpeed}
-                gusts={currentWindGusts}
+                degrees={r.windDegrees}
+                speed={r.windKmh}
+                gusts={r.gustKmh}
                 label={trLabels.wind}
                 lang={lang}
               />
@@ -162,70 +134,70 @@ export default function DetailWidgetsGrid({ weatherData, aqiData, aqiPending = f
         );
       case 'uv':
         return (
-          <WidgetCard key={id} onClick={onShowUvModal} label={cardLabel({ id, index: currentUV })}>
-              <UVIndexWidget uvIndex={currentUV} lang={lang} />
+          <WidgetCard key={id} fullRow={isFullRow(id)} onClick={onShowUvModal} label={cardLabel(id)}>
+              <UVIndexWidget uvIndex={r.uvIndex} lang={lang} />
           </WidgetCard>
         );
       case 'visibility':
         return (
-          <WidgetCard key={id} onClick={onShowVisibilityModal} label={cardLabel({ id, meters: currentVisibility, bound: visibilityBound })}>
-              <VisibilityWidget visibility={currentVisibility} bound={visibilityBound} lang={lang} />
+          <WidgetCard key={id} fullRow={isFullRow(id)} onClick={onShowVisibilityModal} label={cardLabel(id)}>
+              <VisibilityWidget visibility={r.visibility.meters} bound={r.visibility.bound} lang={lang} />
           </WidgetCard>
         );
       case 'cloudLayers':
         return (
-          <WidgetCard key={id} onClick={onShowCloudLayersModal} label={cardLabel({ id, low: currentCloudLow, mid: currentCloudMid, high: currentCloudHigh })}>
-              <CloudLayersWidget low={currentCloudLow} mid={currentCloudMid} high={currentCloudHigh} lang={lang} />
+          <WidgetCard key={id} fullRow={isFullRow(id)} onClick={onShowCloudLayersModal} label={cardLabel(id)}>
+              <CloudLayersWidget low={r.cloudLow} mid={r.cloudMid} high={r.cloudHigh} lang={lang} />
           </WidgetCard>
         );
       case 'pressure':
         return (
-          <WidgetCard key={id} onClick={onShowPressureModal} label={cardLabel({ id, hpa: currentPressure })}>
+          <WidgetCard key={id} fullRow={isFullRow(id)} onClick={onShowPressureModal} label={cardLabel(id)}>
               <CircularGauge
                   // Gauge, la mateixa icona que el modal de Pressió (abans AlertOctagon, que semblava un avís).
                   icon={<Gauge className="w-5 h-5 text-indigo-400"/>}
                   label={trLabels.pressure}
-                  value={currentPressure}
+                  value={r.pressureHpa}
                   max={1050}
                   subText="hPa"
                   color="text-indigo-400"
-                  trendValue={pressureTrend}
+                  trendValue={r.pressureDelta}
                   lang={lang}
               />
           </WidgetCard>
         );
       case 'dewPoint':
         return (
-          <WidgetCard key={id} onClick={onShowComfortModal} label={cardLabel({ id, celsius: dewPointValue })}>
+          <WidgetCard key={id} fullRow={isFullRow(id)} onClick={onShowComfortModal} label={cardLabel(id)}>
               {/* Risc Zero Aplicat: Evitem el "?? 0" en l'humitat i confiem en el tipatge natiu undefined */}
               <DewPointWidget
-                  value={dewPointValue}
-                  humidity={currentHumidity as number | undefined}
+                  value={r.dewPoint}
+                  humidity={r.humidity}
                   lang={lang}
               />
           </WidgetCard>
         );
       case 'cape':
         return (
-          <WidgetCard key={id} onClick={onShowStormModal} label={cardLabel({ id, jkg: safeCapeData[currentHourIndex] ?? null })}>
-              <CapeWidget capeData={safeCapeData} currentHourIndex={currentHourIndex} lang={lang} />
+          <WidgetCard key={id} fullRow={isFullRow(id)} onClick={onShowStormModal} label={cardLabel(id)}>
+              <CapeWidget capeData={r.capeSeries} currentHourIndex={r.hourIndex} lang={lang} />
           </WidgetCard>
         );
       case 'aqi':
         return (
-          <WidgetCard key={id} cols={2} onClick={onShowAqiModal} label={cardLabel({ id, current: aqiData?.current })}>
-              <AqiWidget data={aqiData?.current as Record<string, unknown> | undefined} lang={lang} pending={aqiPending} />
+          <WidgetCard key={id} cols={2} fullRow={isFullRow(id)} onClick={onShowAqiModal} label={cardLabel(id)}>
+              <AqiWidget data={r.aqiCurrent} lang={lang} pending={aqiPending} />
           </WidgetCard>
         );
       case 'snowLevel':
-        if (!showSnowWidget || freezingLevel === null) return null;
+        if (!r.showSnowLevel || freezingLevel === null) return null;
         return (
-          <WidgetCard key={id} fullRow onClick={onShowSnowLevelModal} label={cardLabel({ id, freezingLevel, unit, inversion: snowInversion })}>
+          <WidgetCard key={id} fullRow onClick={onShowSnowLevelModal} label={cardLabel(id)}>
               <SnowLevelWidget
                   freezingLevel={freezingLevel}
                   snowInversion={snowInversion}
                   chartData={chartDataFull}
-                  elevation={typeof weatherData.elevation === 'number' ? weatherData.elevation : null}
+                  elevation={r.elevation}
                   unit={unit}
                   lang={lang}
               />

@@ -44,7 +44,7 @@ describe('CapeWidget — etiqueta d\'inestabilitat', () => {
 // Títol, "sense dades" i "desconegut" llegien claus inexistents (instability_actual, no_data, unknown): sempre en català.
 describe("CapeWidget — títol i estat sense dades en l'idioma de l'usuari", () => {
     it('el títol surt traduït', () => {
-        const cases: Array<[Language, string]> = [['ca', 'CAPE ACTUAL'], ['es', 'CAPE ACTUAL'], ['en', 'CURRENT CAPE'], ['fr', 'CAPE ACTUEL']];
+        const cases: Array<[Language, string]> = [['ca', 'RISC DE TEMPESTA'], ['es', 'RIESGO DE TORMENTA'], ['en', 'STORM RISK'], ['fr', "RISQUE D'ORAGE"]];
         cases.forEach(([lang, title]) => {
             const { unmount } = renderCape(500, lang);
             expect(screen.getByText(title)).toBeTruthy();
